@@ -18,11 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `POST` requests are no longer retried after a `502`, `503` or `504`. These can arrive after the request was processed, so a retry could open a second trade. Check for the trade before you send it again, or set a unique `client_id` on `client.perp` orders: resending one that went through fails with `409 CONFLICT`. `429` and connection failures are still retried for every method, and the other methods are retried as before. If a retried `PUT` or `DELETE` was applied the first time, the API can answer the retry with a `400`, such as "Trade has no stoploss to remove".
 - Request signatures are computed from the query and body exactly as they are sent. Signatures were wrong, and the request was refused, for bodies with non-ASCII text (e.g. `label="stratégie"`), query values that start with `True` or `False`, and bodies with no field set (e.g. `AddBitcoinAddressParams()`). Whole floats in a plain `dict` passed to `client.request()` are now sent as integers, like those in models, for the same reason.
-- Stream: `close()` no longer leaves a second connection open. It could when you called `connect()` while a listener was still running or from a `close` or `error` listener, when you called `close()` before `connect()` had finished, when a listener awaited a cancelled task, or when slow `close` and `error` listeners overlapped during a reconnect. A `connect()` interrupted by `close()` during the handshake now raises `StreamDisconnectedError`.
+- Stream: `close()` no longer leaves a second connection open. It could when you called `connect()` while a listener was still running or from a `close` or `error` listener, when you called `close()` before `connect()` had finished, when a listener awaited a cancelled task, or when slow `close` and `error` listeners overlapped during a reconnect. A `connect()` interrupted by `close()` during the handshake now raises `StreamDisconnectedError` at once, instead of waiting for the server.
 - Stream: `close()` called from an `open` or `reconnected` listener after a reconnect no longer cancels the rest of that listener.
 - Stream: requests that are waiting when you call `close()` fail at once with `StreamDisconnectedError`.
 - Stream: after a failed reconnect, a manual `connect()` is no longer treated as a reconnect, and a cancelled `connect()` can be repeated.
 - Stream: a `connect()` that fails after `close()` no longer reconnects by itself when a `close` listener was still running.
+- Stream: `ReconnectFailedError` is no longer reported twice when a `close` listener was still running, and a program stopped with Ctrl-C no longer prints "Task was destroyed but it is pending!".
 
 ### Removed
 

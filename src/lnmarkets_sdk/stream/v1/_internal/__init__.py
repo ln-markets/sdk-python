@@ -35,6 +35,12 @@ REQUEST_TIMEOUT_MS = 10_000
 Listener = Callable[..., object | Awaitable[object]]
 
 
+def _is_cancelled() -> bool:
+    """Whether the current task is cancelled, and not only one that it awaits."""
+    task = asyncio.current_task()
+    return task is None or task.cancelling() > 0
+
+
 class StreamInstance:
     """Low-level WebSocket transport for stream-v1.
 
@@ -58,7 +64,8 @@ class StreamInstance:
 
         self._ws: ClientConnection | None = None
         self._closing: set[asyncio.Task[None]] = set()
-        # Set by connect(), cleared by close().
+        self._handshake: asyncio.Task[ClientConnection] | None = None
+        # Set by connect(), cleared by close() or after the last failed reconnect.
         # A handshake or receive loop from another session must not reconnect.
         self._session: object | None = None
         self._state: ConnectionState = "disconnected"
@@ -94,12 +101,16 @@ class StreamInstance:
 
     async def close(self) -> None:
         self._session = None
-        # In any other state, this task may be running the listener that called close().
-        if self._state == "reconnecting" and self._reconnect_task is not None:
-            self._reconnect_task.cancel()
+        reconnecting = self._state == "reconnecting"
         # Drop the connection first: its receive loop then leaves the state alone,
         # which may belong to a new connection by the time the loop ends.
         self._drop_connection()
+        # In any other state, this task may be running the listener that called close().
+        if reconnecting and self._reconnect_task is not None:
+            self._reconnect_task.cancel()
+            await asyncio.wait([self._reconnect_task])
+        elif self._handshake is not None:
+            self._handshake.cancel()
         if self._closing:
             await asyncio.wait(self._closing)
 
@@ -171,12 +182,7 @@ class StreamInstance:
                 if inspect.isawaitable(result):
                     await result
             except (Exception, asyncio.CancelledError) as error:
-                # Raise if this task is cancelled, not if the listener awaited one
-                # that is.
-                task = asyncio.current_task()
-                if isinstance(error, asyncio.CancelledError) and (
-                    task is None or task.cancelling()
-                ):
+                if isinstance(error, asyncio.CancelledError) and _is_cancelled():
                     raise
                 if event != "error":
                     await self._emit("error", error)
@@ -188,11 +194,18 @@ class StreamInstance:
     async def _open_websocket(self, session: object) -> None:
         is_reconnect = self._reconnect_attempts > 0
         self._state = "reconnecting" if is_reconnect else "connecting"
+        handshake = asyncio.ensure_future(websockets.connect(self._url))
+        self._handshake = handshake
         try:
-            ws = await websockets.connect(self._url)
+            ws = await handshake
         except asyncio.CancelledError:
+            # The handshake may have succeeded just before the cancellation.
+            if not handshake.cancelled() and handshake.exception() is None:
+                self._start_closing(handshake.result())
             if self._session is session:
                 self._state = "disconnected"
+            elif not _is_cancelled():
+                raise StreamDisconnectedError("connect") from None
             raise
         except Exception as error:
             if self._session is not session:
@@ -320,9 +333,10 @@ class StreamInstance:
         # connection that is reconnecting already.
         if self._session is not session or self._state != "disconnected":
             return
-        if not self._config.reconnect_enabled:
+        if not self._config.reconnect_enabled or _is_cancelled():
             return
         if self._reconnect_attempts >= self._config.max_reconnect_attempts:
+            self._session = None
             self._reconnect_task = asyncio.create_task(
                 self._emit("error", ReconnectFailedError(self._reconnect_attempts))
             )
