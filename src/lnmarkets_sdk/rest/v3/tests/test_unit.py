@@ -262,7 +262,7 @@ async def test_retries_on_503_then_succeeds(httpx_mock: HTTPXMock) -> None:
     httpx_mock.add_response(json=[])
 
     async with _no_wait_client(_retry_config()) as client:
-        result = await client.futures.cross.cancel_all()
+        result = await client.futures.cross.get_open_orders()
 
     assert result == []
     # Two requests went out: the failed attempt and the successful retry.
@@ -280,7 +280,7 @@ async def test_retries_exhausted_raises_api_exception(httpx_mock: HTTPXMock) -> 
 
     with pytest.raises(APIException, match="Trading engine is temporarily unavailable"):
         async with _no_wait_client(_retry_config(max_retries=2)) as client:
-            await client.futures.cross.cancel_all()
+            await client.futures.cross.get_open_orders()
 
     # Initial attempt + 2 retries.
     assert len(httpx_mock.get_requests()) == 3
@@ -294,7 +294,7 @@ async def test_retry_re_signs_each_attempt(httpx_mock: HTTPXMock) -> None:
     httpx_mock.add_response(json=[])
 
     async with _no_wait_client(_retry_config()) as client:
-        await client.futures.cross.cancel_all()
+        await client.futures.cross.get_open_orders()
 
     requests = httpx_mock.get_requests()
     assert len(requests) == 2
@@ -320,6 +320,25 @@ async def test_retries_on_429_rate_limit(httpx_mock: HTTPXMock) -> None:
     assert len(httpx_mock.get_requests()) == 2
 
 
+@pytest.mark.parametrize("status_code", [502, 503, 504])
+async def test_post_is_not_retried_after_an_upstream_failure(
+    httpx_mock: HTTPXMock, status_code: int
+) -> None:
+    # The trade may be open already: a retry could open a second one.
+    httpx_mock.add_response(
+        status_code=status_code,
+        json=_error_body("SERVICE_UNAVAILABLE", "unavailable"),
+    )
+
+    with pytest.raises(APIException, match="unavailable"):
+        async with _no_wait_client(_retry_config()) as client:
+            await client.futures.isolated.new_trade(
+                FuturesOrder(type="market", side="buy", quantity=1, leverage=10)
+            )
+
+    assert len(httpx_mock.get_requests()) == 1
+
+
 async def test_non_retryable_status_is_not_retried(httpx_mock: HTTPXMock) -> None:
     # A 400 is a client error: raise immediately, no retry.
     httpx_mock.add_response(
@@ -342,7 +361,7 @@ async def test_max_retries_zero_disables_retry(httpx_mock: HTTPXMock) -> None:
 
     with pytest.raises(APIException, match="unavailable"):
         async with _no_wait_client(_retry_config(max_retries=0)) as client:
-            await client.futures.cross.cancel_all()
+            await client.futures.cross.get_open_orders()
 
     assert len(httpx_mock.get_requests()) == 1
 

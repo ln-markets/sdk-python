@@ -15,11 +15,10 @@ from tenacity import (
 from .models import APIAuthContext, APIMethod
 from .utils import create_auth_headers, flatten_query, prepare_params
 
-# Statuses where the server signals it did NOT process the request, so a retry
-# is safe from double-submitting a non-idempotent trade. 503 = "Trading engine
-# temporarily unavailable", 502/504 = gateway could not reach upstream,
-# 429 = rate limited.
-_RETRYABLE_STATUS = frozenset({429, 502, 503, 504})
+# The connection failed somewhere behind the API, maybe after the request was
+# processed: a trade can be open even though its POST got a 503. Retrying is only
+# safe for the other methods, which read or set a fixed value.
+_UPSTREAM_FAILURE_STATUS = frozenset({502, 503, 504})
 
 # Connection-phase transport errors only: the request never reached the server,
 # so retrying cannot duplicate a side effect. Read/Write timeouts are excluded
@@ -29,6 +28,13 @@ _RETRYABLE_EXCEPTIONS = (
     httpx.ConnectTimeout,
     httpx.PoolTimeout,
 )
+
+
+def _is_retryable(method: APIMethod, status_code: int) -> bool:
+    # 429 is always safe: the rate limiter runs before the request is processed.
+    return status_code == 429 or (
+        method != "POST" and status_code in _UPSTREAM_FAILURE_STATUS
+    )
 
 
 class _RetryableStatus(Exception):
@@ -135,7 +141,7 @@ class BaseClient:
                 )
             response = await client.send(request)
 
-            if response.status_code in _RETRYABLE_STATUS:
+            if _is_retryable(method, response.status_code):
                 raise _RetryableStatus(response)
             return response
 

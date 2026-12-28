@@ -44,8 +44,8 @@ class APIClientConfig(BaseModel):
         default=3,
         ge=0,
         description=(
-            "Retry attempts for transient failures (503/502/504/429 and "
-            "connection errors). 0 disables retrying."
+            "Retry attempts for transient failures (429, connection errors "
+            "and, except on POST, 502/503/504). 0 disables retrying."
         ),
     )
     retry_base_delay: float = Field(

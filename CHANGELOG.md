@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `POST` requests are no longer retried after a `502`, `503` or `504`. These can arrive after the request was processed, so a retry could open a second trade. Check for the trade before you send it again, or set a unique `client_id` on `client.perp` orders: resending one that went through fails with `409 CONFLICT`. `429` and connection failures are still retried for every method, and the other methods are retried as before.
 - Request signatures are computed from the request exactly as it is sent. Signatures were wrong, and the request was refused, for bodies with non-ASCII text (e.g. `label="stratégie"`), query values that start with `True` or `False`, and bodies with no field set (e.g. `AddBitcoinAddressParams()`).
 
 ### Removed
