@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- `websockets` 15.0 or later is required. The stream client could not be imported with 12.0, which the old range allowed.
+
+### Removed
+
+- Unused `requests` and `pygments` dependencies.
+- The test suite is no longer installed with the package.
+
 ## [0.3.0] - 2026-10-29
 
 Multi-market perp API (`/v3/perp`) and `GET /v3/markets`.
