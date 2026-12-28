@@ -57,14 +57,14 @@ class StreamInstance:
         self._url = env_url or get_websocket_url(config.network, config.hostname)
 
         self._ws: ClientConnection | None = None
-        self._closing_ws: ClientConnection | None = None
-        # The connection attempt in progress. close() clears it, which voids the attempt.
-        self._attempt: object | None = None
+        self._closing: set[asyncio.Task[None]] = set()
+        # Set by connect(), cleared by close().
+        # A handshake or receive loop from another session must not reconnect.
+        self._session: object | None = None
         self._state: ConnectionState = "disconnected"
         self._reconnect_task: asyncio.Task[None] | None = None
         self._receive_task: asyncio.Task[None] | None = None
         self._reconnect_attempts = 0
-        self._user_initiated_close = False
         self._pending: dict[str, asyncio.Future[object]] = {}
         self._listeners: dict[str, list[Listener]] = {}
 
@@ -86,21 +86,22 @@ class StreamInstance:
         if self._state != "disconnected":
             msg = f"Cannot connect(): state is '{self._state}'"
             raise RuntimeError(msg)
-        self._user_initiated_close = False
+        # Keep the session after a drop: if this fails inside a `close` listener, the
+        # client still reconnects.
+        self._session = self._session or object()
         self._reconnect_attempts = 0
-        await self._open_websocket()
+        await self._open_websocket(self._session)
 
     async def close(self) -> None:
-        self._user_initiated_close = True
+        self._session = None
         # In any other state, this task may be running the listener that called close().
         if self._state == "reconnecting" and self._reconnect_task is not None:
             self._reconnect_task.cancel()
-        # Detach the connection first: its receive loop then leaves the state alone,
+        # Drop the connection first: its receive loop then leaves the state alone,
         # which may belong to a new connection by the time the loop ends.
-        self._closing_ws = self._detach() or self._closing_ws
-        if self._closing_ws is not None:
-            with contextlib.suppress(Exception):
-                await self._closing_ws.close(code=1000)
+        self._drop_connection()
+        if self._closing:
+            await asyncio.wait(self._closing)
 
     # ------------------------------------------------------------------
     # JSON-RPC request
@@ -184,24 +185,28 @@ class StreamInstance:
     # Internal: WebSocket lifecycle
     # ------------------------------------------------------------------
 
-    async def _open_websocket(self) -> None:
+    async def _open_websocket(self, session: object) -> None:
         is_reconnect = self._reconnect_attempts > 0
         self._state = "reconnecting" if is_reconnect else "connecting"
-        attempt = self._attempt = object()
         try:
             ws = await websockets.connect(self._url)
-        except BaseException as error:
-            if self._attempt is attempt:
+        except asyncio.CancelledError:
+            if self._session is session:
                 self._state = "disconnected"
-            if isinstance(error, Exception):
-                await self._emit("error", error)
+            raise
+        except Exception as error:
+            if self._session is not session:
+                raise StreamDisconnectedError("connect") from error
+            self._state = "disconnected"
+            await self._emit("error", error)
             # Only continue auto-reconnect chain on retry failures.
             # Initial connect() failure must not leave an orphan reconnect task.
-            if is_reconnect and self._attempt is attempt and self._should_reconnect():
-                self._schedule_reconnect()
+            if is_reconnect:
+                self._schedule_reconnect(session)
             raise
-        if self._attempt is not attempt:
-            await ws.close()
+        if self._session is not session:
+            self._start_closing(ws)
+            await asyncio.wait(self._closing)
             raise StreamDisconnectedError("connect")
 
         self._ws = ws
@@ -209,39 +214,54 @@ class StreamInstance:
         self._state = "connected"
         self._reconnect_attempts = 0
 
-        self._receive_task = asyncio.create_task(self._receive_loop(ws))
-        await self._emit("open")
-        if is_reconnect and self._state == "connected":
-            await self._emit("reconnected", {"attempts": attempts})
+        self._receive_task = asyncio.create_task(self._receive_loop(ws, session))
+        try:
+            await self._emit("open")
+            if is_reconnect and self._ws is ws:
+                await self._emit("reconnected", {"attempts": attempts})
+        except asyncio.CancelledError:
+            if self._ws is ws:
+                self._drop_connection()
+            raise
 
-    def _detach(self) -> ClientConnection | None:
-        """Drop the current connection, if any, and fail its pending requests."""
+    def _start_closing(self, ws: ClientConnection) -> None:
+        """Close in a task, so that cancelling the caller does not leave it open."""
+        task = asyncio.create_task(ws.close())
+        self._closing.add(task)
+        task.add_done_callback(self._closing.discard)
+
+    def _drop_connection(self) -> None:
+        """Close the current connection, if any, and fail its pending requests."""
         ws, self._ws = self._ws, None
-        self._attempt = None
         self._state = "disconnected"
         for future in self._pending.values():
             if not future.done():
                 future.set_exception(StreamDisconnectedError("pending request"))
         self._pending.clear()
-        return ws
+        if ws is not None:
+            self._start_closing(ws)
 
-    async def _receive_loop(self, ws: ClientConnection) -> None:
+    async def _receive_loop(self, ws: ClientConnection, session: object) -> None:
         try:
             async for raw in ws:
                 # orjson.loads accepts both str and bytes — skip decode hop.
                 await self._on_message(raw)
         except websockets.ConnectionClosed:
             pass  # reported below, like a normal close, which ends the loop
+        except asyncio.CancelledError:
+            # The event loop may be shutting down: do not wait for a close handshake.
+            ws.transport.abort()
+            await ws.wait_closed()
+            raise
         except Exception as error:
             await self._emit("error", error)
         finally:
             dropped = self._ws is ws
             if dropped:
-                self._detach()
+                self._drop_connection()
             await self._emit("close", ws.close_code or 1006, ws.close_reason or "")
-            # A `close` listener may have called connect() or close().
-            if dropped and self._state == "disconnected" and self._should_reconnect():
-                self._schedule_reconnect()
+            if dropped:
+                self._schedule_reconnect(session)
 
     async def _on_message(self, payload: str | bytes) -> None:
         try:
@@ -295,20 +315,22 @@ class StreamInstance:
 
         await self._emit("error", ValueError("Unknown JSON-RPC frame"))
 
-    def _should_reconnect(self) -> bool:
-        return self._config.reconnect_enabled and not self._user_initiated_close
-
-    def _schedule_reconnect(self) -> None:
+    def _schedule_reconnect(self, session: object) -> None:
+        # A listener may have called connect() or close(), or outlasted another
+        # connection that is reconnecting already.
+        if self._session is not session or self._state != "disconnected":
+            return
+        if not self._config.reconnect_enabled:
+            return
         if self._reconnect_attempts >= self._config.max_reconnect_attempts:
-            self._state = "disconnected"
             self._reconnect_task = asyncio.create_task(
                 self._emit("error", ReconnectFailedError(self._reconnect_attempts))
             )
             return
         self._state = "reconnecting"
-        self._reconnect_task = asyncio.create_task(self._reconnect_after_delay())
+        self._reconnect_task = asyncio.create_task(self._reconnect_after_delay(session))
 
-    async def _reconnect_after_delay(self) -> None:
+    async def _reconnect_after_delay(self, session: object) -> None:
         try:
             await asyncio.sleep(self._config.reconnect_interval)
         except asyncio.CancelledError:
@@ -316,7 +338,7 @@ class StreamInstance:
         self._reconnect_attempts += 1
         # error already emitted; reconnect chain managed inside _open_websocket
         with contextlib.suppress(Exception):
-            await self._open_websocket()
+            await self._open_websocket(session)
 
 
 __all__ = ["StreamInstance"]
