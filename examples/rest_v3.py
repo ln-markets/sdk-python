@@ -62,7 +62,7 @@ async def pick_market(client: LNMClient) -> PerpMarketKey:
     return BTC_USD
 
 
-async def example_public_endpoints(network: Network):
+async def example_public_endpoints(network: Network) -> None:
     """Example: Make public requests without authentication."""
     print("\n" + "=" * 80)
     print(f"PUBLIC ENDPOINTS EXAMPLE ({network})")
@@ -144,7 +144,7 @@ async def example_public_endpoints(network: Network):
             )
 
 
-async def example_authenticated_endpoints(network: Network):
+async def example_authenticated_endpoints(network: Network) -> None:
     """Example: Use authenticated endpoints with credentials."""
     print("\n" + "=" * 80)
     print(f"AUTHENTICATED ENDPOINTS EXAMPLE ({network})")
@@ -350,7 +350,7 @@ async def example_authenticated_endpoints(network: Network):
             print(f"Error: {e}")
 
 
-async def main():
+async def main() -> None:
     """Run all examples."""
     network: Network = "mainnet" if "--mainnet" in sys.argv else "signet"
     want_auth = "--auth" in sys.argv

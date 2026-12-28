@@ -40,7 +40,7 @@ def _is_retryable(method: APIMethod, status_code: int) -> bool:
 class _RetryableStatus(Exception):
     """Internal signal: response carries a status code worth retrying."""
 
-    def __init__(self, response: httpx.Response):
+    def __init__(self, response: httpx.Response) -> None:
         super().__init__(f"Retryable status {response.status_code}")
         self.response = response
 
@@ -57,7 +57,7 @@ class BaseClient:
         max_retries: int = 3,
         retry_base_delay: float = 1.0,
         retry_max_delay: float = 8.0,
-    ):
+    ) -> None:
         self.base_url = base_url
         self.timeout = timeout
         self.auth = auth

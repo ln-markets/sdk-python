@@ -38,7 +38,7 @@ _CANCELED_TRADES = TypeAdapter(list[FuturesCanceledTrade])
 class FuturesIsolatedClient:
     """Client for isolated futures margin endpoints."""
 
-    def __init__(self, client: "LNMClient"):
+    def __init__(self, client: "LNMClient") -> None:
         self._client = client
 
     @deprecated(
@@ -81,7 +81,7 @@ class FuturesIsolatedClient:
     @deprecated(
         "client.futures.isolated.get_running_trades() is deprecated, use client.perp.isolated.get_running_trades() with instrument='inverse_perp', pair='btc_usd' instead."
     )
-    async def get_running_trades(self):
+    async def get_running_trades(self) -> list[FuturesRunningTrade]:
         """
         Get all running isolated margin trades.
 
@@ -105,7 +105,7 @@ class FuturesIsolatedClient:
     @deprecated(
         "client.futures.isolated.get_open_trades() is deprecated, use client.perp.isolated.get_open_trades() with instrument='inverse_perp', pair='btc_usd' instead."
     )
-    async def get_open_trades(self):
+    async def get_open_trades(self) -> list[FuturesOpenTrade]:
         """
         Get all open isolated margin trades.
 
@@ -129,7 +129,9 @@ class FuturesIsolatedClient:
     @deprecated(
         "client.futures.isolated.get_closed_trades() is deprecated, use client.perp.isolated.get_closed_trades() with instrument='inverse_perp', pair='btc_usd' instead."
     )
-    async def get_closed_trades(self, params: GetClosedTradesParams | None = None):
+    async def get_closed_trades(
+        self, params: GetClosedTradesParams | None = None
+    ) -> PaginatedResponse[FuturesClosedTrade | FuturesCanceledTrade]:
         """
         Get closed isolated margin trades history.
 
@@ -159,7 +161,7 @@ class FuturesIsolatedClient:
     @deprecated(
         "client.futures.isolated.close() is deprecated, use client.perp.isolated.close() with instrument='inverse_perp', pair='btc_usd' instead."
     )
-    async def close(self, params: CloseTradeParams):
+    async def close(self, params: CloseTradeParams) -> FuturesClosedTrade:
         """
         Close an isolated margin trade.
 
@@ -186,7 +188,7 @@ class FuturesIsolatedClient:
     @deprecated(
         "client.futures.isolated.cancel() is deprecated, use client.perp.isolated.cancel() with instrument='inverse_perp', pair='btc_usd' instead."
     )
-    async def cancel(self, params: CancelTradeParams):
+    async def cancel(self, params: CancelTradeParams) -> FuturesCanceledTrade:
         """
         Cancel an isolated margin trade.
 
@@ -213,7 +215,7 @@ class FuturesIsolatedClient:
     @deprecated(
         "client.futures.isolated.cancel_all() is deprecated, use client.perp.isolated.cancel_all() with instrument='inverse_perp', pair='btc_usd' instead."
     )
-    async def cancel_all(self):
+    async def cancel_all(self) -> list[FuturesCanceledTrade]:
         """
         Cancel all isolated margin trades.
 
@@ -236,7 +238,7 @@ class FuturesIsolatedClient:
     @deprecated(
         "client.futures.isolated.add_margin() is deprecated, use client.perp.isolated.add_margin() with instrument='inverse_perp', pair='btc_usd' instead."
     )
-    async def add_margin(self, params: AddMarginParams):
+    async def add_margin(self, params: AddMarginParams) -> FuturesRunningTrade:
         """
         Add margin to an isolated trade.
 
@@ -263,7 +265,7 @@ class FuturesIsolatedClient:
     @deprecated(
         "client.futures.isolated.cash_in() is deprecated, use client.perp.isolated.cash_in() with instrument='inverse_perp', pair='btc_usd' instead."
     )
-    async def cash_in(self, params: CashInParams):
+    async def cash_in(self, params: CashInParams) -> FuturesRunningTrade:
         """
         Cash in on an isolated trade.
 
@@ -290,7 +292,9 @@ class FuturesIsolatedClient:
     @deprecated(
         "client.futures.isolated.update_stoploss() is deprecated, use client.perp.isolated.update_stoploss() with instrument='inverse_perp', pair='btc_usd' instead."
     )
-    async def update_stoploss(self, params: UpdateStoplossParams):
+    async def update_stoploss(
+        self, params: UpdateStoplossParams
+    ) -> FuturesRunningTrade:
         """
         Update stop loss for an isolated trade.
 
@@ -317,7 +321,9 @@ class FuturesIsolatedClient:
     @deprecated(
         "client.futures.isolated.update_takeprofit() is deprecated, use client.perp.isolated.update_takeprofit() with instrument='inverse_perp', pair='btc_usd' instead."
     )
-    async def update_takeprofit(self, params: UpdateTakeprofitParams):
+    async def update_takeprofit(
+        self, params: UpdateTakeprofitParams
+    ) -> FuturesRunningTrade:
         """
         Update take profit for an isolated trade.
 
@@ -406,7 +412,7 @@ class FuturesIsolatedClient:
     )
     async def get_funding_fees(
         self, params: GetIsolatedFundingFeesParams | None = None
-    ):
+    ) -> PaginatedResponse[FundingFees]:
         """
         Get funding fees for isolated trades.
 
@@ -436,7 +442,9 @@ class FuturesIsolatedClient:
     @deprecated(
         "client.futures.isolated.get_canceled_trades() is deprecated, use client.perp.isolated.get_canceled_trades() with instrument='inverse_perp', pair='btc_usd' instead."
     )
-    async def get_canceled_trades(self, params: GetClosedTradesParams | None = None):
+    async def get_canceled_trades(
+        self, params: GetClosedTradesParams | None = None
+    ) -> PaginatedResponse[FuturesCanceledTrade]:
         """
         Get canceled isolated margin trades history.
 

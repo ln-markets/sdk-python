@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Stream `close` events report the real close code and reason. A normal close (1000 or 1001) was reported as 1006 with no reason. Reconnecting has not changed: the client reconnects after every close it did not ask for, so a `close` event with code 1000 does not mean the stream has ended.
 
+- Every client method declares its return type, so mypy and other type checkers see it instead of `Any`.
+- Less CPU per REST call that returns a list or an open-or-running trade: about half for `client.perp.isolated.new_trade()`, network time excluded.
+
 ### Fixed
 
 - `POST` requests are no longer retried after a `502`, `503` or `504`. These can arrive after the request was processed, so a retry could open a second trade. Check for the trade before you send it again, or set a unique `client_id` on `client.perp` orders: resending one that went through fails with `409 CONFLICT`. `429` and connection failures are still retried for every method, and the other methods are retried as before.

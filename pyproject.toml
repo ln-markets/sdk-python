@@ -72,11 +72,6 @@ exclude = [
   "**/tests/**",
 ]
 reportMissingTypeStubs = false
-# Pydantic dynamic attrs produce "unknown" types pervasively; downgrade to warning.
-reportUnknownMemberType = "warning"
-reportUnknownArgumentType = "warning"
-reportUnknownVariableType = "warning"
-reportUnknownLambdaType = "warning"
 
 [tool.ruff]
 line-length = 88
@@ -92,10 +87,17 @@ select = [
   "B",   # flake8-bugbear
   "SIM", # flake8-simplify
   "C4",  # flake8-comprehensions
+  "ANN2",   # missing return types: mypy users would get Any
+  "ASYNC",  # flake8-async
+  "DTZ",    # flake8-datetimez
+  "RUF006", # asyncio task without a reference
 ]
 ignore = [
   "E501", # line too long (handled by formatter)
 ]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["ANN2"]
 
 [tool.ruff.format]
 quote-style = "double"

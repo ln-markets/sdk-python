@@ -22,7 +22,7 @@ from .isolated import FuturesIsolatedClient
 class FuturesClient:
     """Client for futures trading endpoints."""
 
-    def __init__(self, client: "LNMClient"):
+    def __init__(self, client: "LNMClient") -> None:
         self._client = client
         self.isolated = FuturesIsolatedClient(client)
         self.cross = FuturesCrossClient(client)
@@ -30,7 +30,7 @@ class FuturesClient:
     @deprecated(
         "client.futures.get_ticker() is deprecated, use client.perp.get_ticker() with instrument='inverse_perp', pair='btc_usd' instead."
     )
-    async def get_ticker(self):
+    async def get_ticker(self) -> Ticker:
         """
         Get current futures ticker data.
 
@@ -53,7 +53,7 @@ class FuturesClient:
             response_model=Ticker,
         )
 
-    async def get_leaderboard(self):
+    async def get_leaderboard(self) -> Leaderboard:
         """
         Get futures trading leaderboard.
 
@@ -77,7 +77,7 @@ class FuturesClient:
     @deprecated(
         "client.futures.get_candles() is deprecated, use client.perp.get_candles() with instrument='inverse_perp', pair='btc_usd' instead."
     )
-    async def get_candles(self, params: GetCandlesParams):
+    async def get_candles(self, params: GetCandlesParams) -> PaginatedResponse[Candle]:
         """
         Get OHLC candle data.
 
@@ -114,7 +114,7 @@ class FuturesClient:
     )
     async def get_funding_settlements(
         self, params: GetFundingSettlementsParams | None = None
-    ):
+    ) -> PaginatedResponse[FundingSettlement]:
         """
         Get funding settlement history.
 

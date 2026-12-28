@@ -74,7 +74,7 @@ class APIError(BaseModel, BaseConfig):
 class APIException(Exception):
     """Base exception for LN Markets API errors."""
 
-    def __init__(self, message: str, error: APIError | None = None):
+    def __init__(self, message: str, error: APIError | None = None) -> None:
         super().__init__(message)
         self.error = error
 
@@ -82,7 +82,7 @@ class APIException(Exception):
 class APIValidationException(APIException):
     """Exception for response validation errors."""
 
-    def __init__(self, message: str, validation_error: ValidationError):
+    def __init__(self, message: str, validation_error: ValidationError) -> None:
         super().__init__(message)
         self.validation_error = validation_error
 
@@ -90,7 +90,9 @@ class APIValidationException(APIException):
 class APIHTTPException(APIException):
     """Exception for HTTP errors."""
 
-    def __init__(self, message: str, status_code: int, response: httpx.Response):
+    def __init__(
+        self, message: str, status_code: int, response: httpx.Response
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.response = response

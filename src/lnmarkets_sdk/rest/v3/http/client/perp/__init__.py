@@ -24,11 +24,11 @@ class PerpClient:
     `client.get_markets()`.
     """
 
-    def __init__(self, client: "LNMClient"):
+    def __init__(self, client: "LNMClient") -> None:
         self._client = client
         self.isolated = PerpIsolatedClient(client)
 
-    async def get_ticker(self, params: PerpMarketKey):
+    async def get_ticker(self, params: PerpMarketKey) -> PerpTicker:
         """
         Get the ticker of a perp market.
 
@@ -51,7 +51,7 @@ class PerpClient:
             response_model=PerpTicker,
         )
 
-    async def get_candles(self, params: GetPerpCandlesParams):
+    async def get_candles(self, params: GetPerpCandlesParams) -> PerpCandles:
         """
         Get OHLC candles of a perp market.
 
@@ -79,7 +79,9 @@ class PerpClient:
             response_model=PerpCandles,
         )
 
-    async def get_funding_settlements(self, params: GetPerpFundingSettlementsParams):
+    async def get_funding_settlements(
+        self, params: GetPerpFundingSettlementsParams
+    ) -> PerpFundingSettlements:
         """
         Get the funding settlement history of a perp market.
 
