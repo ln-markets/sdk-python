@@ -15,7 +15,7 @@ import pytest
 from pydantic import ValidationError
 from pytest_httpx import HTTPXMock
 
-from lnmarkets_sdk.rest.v3._internal.models import APIException
+from lnmarkets_sdk.rest.v3._internal.models import APIException, APIMethod
 from lnmarkets_sdk.rest.v3._internal.utils import prepare_params
 from lnmarkets_sdk.rest.v3.http.client import (
     APIAuthContext,
@@ -673,6 +673,51 @@ def test_futures_methods_marked_deprecated_for_type_checkers() -> None:
     assert not hasattr(FuturesClient.get_leaderboard, "__deprecated__")
     for name, member in vars(FuturesCrossClient).items():
         assert not hasattr(member, "__deprecated__"), name
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "params"),
+    [
+        ("POST", "/x", {"label": "stratégie 🚀"}),
+        ("POST", "/x", PerpMarketFilter()),
+        ("POST", "/x", None),
+        ("GET", "/x", {"clientId": "True-1"}),
+        ("GET", "/x", {"clientId": "a b+c/d'é", "read": True}),
+        ("GET", "/x?limit=1", None),
+        ("DELETE", "/x", {"id": "False"}),
+    ],
+)
+async def test_signature_covers_the_request_as_sent(
+    httpx_mock: HTTPXMock, method: APIMethod, path: str, params: object
+) -> None:
+    httpx_mock.add_response(json={})
+
+    async with LNMClient(_auth_config()) as client:
+        await client.request(method, path, params=params, credentials=True)
+
+    request = httpx_mock.get_request()
+    assert request is not None
+    body = request.content.decode()
+    query = request.url.query.decode()
+    assert request.headers["lnm-access-signature"] == _signature(
+        method.lower(),
+        "/v3/x",
+        body or (f"?{query}" if query else ""),
+        request.headers["lnm-access-timestamp"],
+    )
+
+
+async def test_signed_body_is_always_sent_as_json(httpx_mock: HTTPXMock) -> None:
+    httpx_mock.add_response(json={})
+    config = _auth_config()
+    config.custom_headers = {"Content-Type": "text/plain"}
+
+    async with LNMClient(config) as client:
+        await client.request("POST", "/x", params={"a": 1}, credentials=True)
+
+    request = httpx_mock.get_request()
+    assert request is not None
+    assert request.headers["content-type"] == "application/json"
 
 
 def test_nested_whole_floats_serialize_as_ints() -> None:

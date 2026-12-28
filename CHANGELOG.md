@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Stream `close` events report the real close code and reason. A normal close (1000 or 1001) was reported as 1006 with no reason. Reconnecting has not changed: the client reconnects after every close it did not ask for, so a `close` event with code 1000 does not mean the stream has ended.
 
+### Fixed
+
+- Request signatures are computed from the request exactly as it is sent. Signatures were wrong, and the request was refused, for bodies with non-ASCII text (e.g. `label="stratégie"`), query values that start with `True` or `False`, and bodies with no field set (e.g. `AddBitcoinAddressParams()`).
+
 ### Removed
 
 - Unused `requests` and `pygments` dependencies.

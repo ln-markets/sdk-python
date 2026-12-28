@@ -1,9 +1,6 @@
 """Internal HTTP client - not part of public API."""
 
-import json
-import re
 from collections.abc import Mapping
-from urllib.parse import urlencode
 
 import httpx
 from pydantic import BaseModel
@@ -106,51 +103,37 @@ class BaseClient:
         credentials: bool = False,
     ) -> httpx.Response:
         """Make HTTP request and return response, retrying transient failures."""
-        if not self._client:
+        client = self._client
+        if client is None:
             raise RuntimeError("Client must be used within async context manager")
+        auth = self.auth if credentials else None
+        if credentials and auth is None:
+            raise ValueError("Authentication required but no credentials provided")
 
+        in_query = method in ("GET", "DELETE")
         params_dict = prepare_params(params)
-        if params_dict and method in ("GET", "DELETE"):
+        if params_dict and in_query:
             params_dict = flatten_query(params_dict)
 
         async def _send() -> httpx.Response:
-            client = self._client
-            if client is None:
-                raise RuntimeError("Client must be used within async context manager")
-
-            headers: dict[str, str] = {}
-            if credentials:
-                if not self.auth:
-                    raise ValueError(
-                        "Authentication required but no credentials provided"
-                    )
-
-                data = ""
-                if params_dict:
-                    if method in ("GET", "DELETE"):
-                        data = f"?{urlencode(params_dict)}"
-                        data = re.sub(r"=(True)", "=true", data)
-                        data = re.sub(r"=(False)", "=false", data)
-                    else:
-                        data = json.dumps(params_dict, separators=(",", ":"))
-                        headers.update({"Content-Type": "application/json"})
-
-                # Re-signed on every attempt so the timestamp stays fresh across
-                # backoff delays (the signature is time-based).
-                auth_headers = create_auth_headers(
-                    self.auth, method, f"/v3{path}", data
+            request = client.build_request(
+                method,
+                path,
+                params=params_dict if in_query else None,
+                json=None if in_query else params_dict,
+            )
+            if auth is not None:
+                # Sign the exact bytes sent, and sign on every attempt so the
+                # timestamp stays fresh across backoff delays.
+                body = request.content.decode()
+                if body:
+                    request.headers["Content-Type"] = "application/json"
+                query = request.url.query.decode()
+                data = body or (f"?{query}" if query else "")
+                request.headers.update(
+                    create_auth_headers(auth, method, request.url.path, data)
                 )
-                headers.update(auth_headers)
-
-            # Use httpx native parameter handling
-            if method in ("GET", "DELETE"):
-                response = await client.request(
-                    method, path, params=params_dict, headers=headers or None
-                )
-            else:
-                response = await client.request(
-                    method, path, json=params_dict, headers=headers or None
-                )
+            response = await client.send(request)
 
             if response.status_code in _RETRYABLE_STATUS:
                 raise _RetryableStatus(response)
