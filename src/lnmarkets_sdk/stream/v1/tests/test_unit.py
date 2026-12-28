@@ -257,8 +257,8 @@ async def test_unknown_message_emits_error(stream, message: str) -> None:
 @pytest.mark.parametrize(
     ("server_code", "close_event"),
     [
-        (1000, ("close", 1006, "")),
-        (1001, ("close", 1006, "")),
+        (1000, ("close", 1000, "bye")),
+        (1001, ("close", 1001, "bye")),
         (1011, ("close", 1011, "bye")),
         (4001, ("close", 4001, "bye")),
     ],
@@ -318,6 +318,24 @@ async def test_gives_up_after_max_reconnect_attempts(
         assert client.state == "disconnected"
 
 
+async def test_listener_can_close_after_giving_up(stream) -> None:
+    closed = asyncio.Event()
+
+    async with stream(_close_with(1011), max_reconnect_attempts=0) as client:
+
+        async def close_on_give_up(error: BaseException) -> None:
+            assert isinstance(error, ReconnectFailedError)
+            await client.close()
+            await asyncio.sleep(0)
+            closed.set()
+
+        client.on("error", close_on_give_up)
+        await client.connect()
+        await asyncio.wait_for(closed.wait(), timeout=2)
+
+    assert client.state == "disconnected"
+
+
 async def test_failed_first_connect_raises_without_reconnecting(stream) -> None:
     async with stream(_stay_open) as client:
         client._instance._url = "ws://127.0.0.1:1"
@@ -337,7 +355,7 @@ async def test_close_does_not_reconnect(stream) -> None:
         await client.close()
 
         assert await events.next() == ("open",)
-        assert await events.next() == ("close", 1006, "")
+        assert await events.next() == ("close", 1000, "")
         await events.assert_quiet()
         assert client.state == "disconnected"
 

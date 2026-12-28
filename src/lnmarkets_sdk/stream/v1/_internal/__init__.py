@@ -59,6 +59,7 @@ class StreamInstance:
         self._ws: ClientConnection | None = None
         self._state: ConnectionState = "disconnected"
         self._reconnect_task: asyncio.Task[None] | None = None
+        self._give_up_task: asyncio.Task[None] | None = None
         self._receive_task: asyncio.Task[None] | None = None
         self._reconnect_attempts = 0
         self._user_initiated_close = False
@@ -199,28 +200,21 @@ class StreamInstance:
         ws = self._ws
         if ws is None:
             return
-        close_code = 1006
-        close_reason = ""
         try:
             async for raw in ws:
                 # orjson.loads accepts both str and bytes — skip decode hop.
                 await self._on_message(raw)
-        except websockets.ConnectionClosed as closed:
-            close_code = closed.code or 1006
-            close_reason = closed.reason or ""
+        except websockets.ConnectionClosed:
+            pass  # reported below, like a normal close, which ends the loop
         except Exception as error:
             await self._emit("error", error)
         finally:
             was_user_initiated = self._user_initiated_close
             self._ws = None
             self._state = "disconnected"
-            await self._emit("close", close_code, close_reason)
+            await self._emit("close", ws.close_code or 1006, ws.close_reason or "")
             self._reject_pending()
-            if (
-                not was_user_initiated
-                and close_code != 1000
-                and self._should_reconnect()
-            ):
+            if not was_user_initiated and self._should_reconnect():
                 self._schedule_reconnect()
 
     async def _on_message(self, payload: str | bytes) -> None:
@@ -281,7 +275,8 @@ class StreamInstance:
     def _schedule_reconnect(self) -> None:
         if self._reconnect_attempts >= self._config.max_reconnect_attempts:
             self._state = "disconnected"
-            asyncio.create_task(
+            # Not in `_reconnect_task`: a listener may call close(), which cancels that.
+            self._give_up_task = asyncio.create_task(
                 self._emit("error", ReconnectFailedError(self._reconnect_attempts))
             )
             return

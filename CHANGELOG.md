@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `websockets` 15.0 or later is required. The stream client could not be imported with 12.0, which the old range allowed.
 
+- Stream `close` events report the real close code and reason. A normal close (1000 or 1001) was reported as 1006 with no reason. Reconnecting has not changed: the client reconnects after every close it did not ask for, so a `close` event with code 1000 does not mean the stream has ended.
+
 ### Removed
 
 - Unused `requests` and `pygments` dependencies.
