@@ -10,16 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `websockets` 15.0 or later is required. The stream client could not be imported with 12.0, which the old range allowed.
-
-- Stream `close` events report the real close code and reason. A normal close (1000 or 1001) was reported as 1006 with no reason. Reconnecting has not changed: the client reconnects after every close it did not ask for, so a `close` event with code 1000 does not mean the stream has ended.
-
+- Stream `close` events report the real close code and reason. A normal close (1000 or 1001) and a close without a code (now 1005) were reported as 1006 with no reason. Reconnecting has not changed: the client reconnects after every close it did not ask for, so a `close` event with code 1000 does not mean the stream has ended.
 - Every client method declares its return type, so mypy and other type checkers see it instead of `Any`.
 - Less CPU per REST call that returns a list or an open-or-running trade: about half for `client.perp.isolated.new_trade()`, network time excluded.
 
 ### Fixed
 
-- `POST` requests are no longer retried after a `502`, `503` or `504`. These can arrive after the request was processed, so a retry could open a second trade. Check for the trade before you send it again, or set a unique `client_id` on `client.perp` orders: resending one that went through fails with `409 CONFLICT`. `429` and connection failures are still retried for every method, and the other methods are retried as before.
-- Request signatures are computed from the request exactly as it is sent. Signatures were wrong, and the request was refused, for bodies with non-ASCII text (e.g. `label="stratégie"`), query values that start with `True` or `False`, and bodies with no field set (e.g. `AddBitcoinAddressParams()`).
+- `POST` requests are no longer retried after a `502`, `503` or `504`. These can arrive after the request was processed, so a retry could open a second trade. Check for the trade before you send it again, or set a unique `client_id` on `client.perp` orders: resending one that went through fails with `409 CONFLICT`. `429` and connection failures are still retried for every method, and the other methods are retried as before. If a retried `PUT` or `DELETE` was applied the first time, the API can answer the retry with a `400`, such as "Trade has no stoploss to remove".
+- Request signatures are computed from the query and body exactly as they are sent. Signatures were wrong, and the request was refused, for bodies with non-ASCII text (e.g. `label="stratégie"`), query values that start with `True` or `False`, and bodies with no field set (e.g. `AddBitcoinAddressParams()`). Whole floats in a plain `dict` passed to `client.request()` are now sent as integers, like those in models, for the same reason.
 
 ### Removed
 

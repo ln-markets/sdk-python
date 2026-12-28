@@ -40,9 +40,8 @@ def prepare_params(
         return None
 
     if isinstance(params, BaseModel):
-        params_dict = params.model_dump(mode="json", exclude_none=True, by_alias=True)
-        return {key: _float_to_int(value) for key, value in params_dict.items()}
-    return dict(params)
+        params = params.model_dump(mode="json", exclude_none=True, by_alias=True)
+    return {key: _float_to_int(value) for key, value in params.items()}
 
 
 def flatten_query(params: Mapping[str, Any]) -> dict[str, Any]:

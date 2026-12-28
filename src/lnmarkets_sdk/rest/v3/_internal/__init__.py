@@ -16,8 +16,8 @@ from .models import APIAuthContext, APIMethod
 from .utils import create_auth_headers, flatten_query, prepare_params
 
 # The connection failed somewhere behind the API, maybe after the request was
-# processed: a trade can be open even though its POST got a 503. Retrying is only
-# safe for the other methods, which read or set a fixed value.
+# processed: a trade can be open even though its POST got a 503. The other methods
+# read or set a fixed value, so sending them twice cannot apply a change twice.
 _UPSTREAM_FAILURE_STATUS = frozenset({502, 503, 504})
 
 # Connection-phase transport errors only: the request never reached the server,
@@ -129,16 +129,16 @@ class BaseClient:
                 json=None if in_query else params_dict,
             )
             if auth is not None:
-                # Sign the exact bytes sent, and sign on every attempt so the
+                # Sign the query and body as sent, with the API route even when
+                # `hostname` adds a path prefix. Sign on every attempt so the
                 # timestamp stays fresh across backoff delays.
+                route = f"/v3{path.partition('?')[0]}"
                 body = request.content.decode()
                 if body:
                     request.headers["Content-Type"] = "application/json"
                 query = request.url.query.decode()
                 data = body or (f"?{query}" if query else "")
-                request.headers.update(
-                    create_auth_headers(auth, method, request.url.path, data)
-                )
+                request.headers.update(create_auth_headers(auth, method, route, data))
             response = await client.send(request)
 
             if _is_retryable(method, response.status_code):

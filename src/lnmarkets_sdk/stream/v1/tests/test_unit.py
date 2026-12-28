@@ -277,6 +277,39 @@ async def test_reconnects_when_the_server_closes(
         assert client.state == "connected"
 
 
+async def test_attempts_restart_after_a_successful_reconnect(stream) -> None:
+    connections = 0
+
+    async def drop_twice(ws: ServerConnection) -> None:
+        nonlocal connections
+        connections += 1
+        await (ws.close(1011) if connections <= 2 else ws.wait_closed())
+
+    async with stream(drop_twice) as client:
+        events = Recorder(client)
+        await client.connect()
+        assert await events.next() == ("open",)
+        for _ in range(2):
+            assert (await events.next())[0] == "close"
+            assert await events.next() == ("open",)
+            assert await events.next() == ("reconnected", {"attempts": 1})
+
+
+async def test_close_cancels_a_pending_reconnect(stream) -> None:
+    async with stream(_close_with(1011), reconnect_interval=0.05) as client:
+        events = Recorder(client)
+        await client.connect()
+        assert await events.next() == ("open",)
+        assert (await events.next())[0] == "close"
+        await asyncio.sleep(0)
+        assert client.state == "reconnecting"
+
+        await client.close()
+
+        await events.assert_quiet()
+        assert client.state == "disconnected"
+
+
 async def test_dropped_connection_rejects_pending_requests(stream) -> None:
     async def drop(ws: ServerConnection) -> None:
         await ws.recv()
