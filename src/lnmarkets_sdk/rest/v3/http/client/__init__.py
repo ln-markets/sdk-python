@@ -17,6 +17,9 @@ from .futures import FuturesClient
 from .perp import PerpClient
 from .synthetic_usd import SyntheticUSDClient
 
+# Built once: building one per call costs more than validating a trade with it.
+_MARKETS = TypeAdapter(list[Market])
+
 
 class LNMClient:
     """
@@ -181,7 +184,7 @@ class LNMClient:
             "GET",
             "/markets",
             credentials=self.authenticated,
-            response_model=list[Market],
+            response_model=_MARKETS,
         )
 
 

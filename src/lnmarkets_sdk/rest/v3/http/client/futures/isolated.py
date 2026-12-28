@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from lnmarkets_sdk.rest.v3.http.client import LNMClient
 
+from pydantic import TypeAdapter
 from typing_extensions import deprecated
 
 from lnmarkets_sdk.rest.v3._internal.models import PaginatedResponse
@@ -24,6 +25,14 @@ from lnmarkets_sdk.rest.v3.models.futures_isolated import (
     UpdateStoplossParams,
     UpdateTakeprofitParams,
 )
+
+# Built once: building one per call costs more than validating a trade with it.
+_RUNNING_OR_OPEN: TypeAdapter[FuturesRunningTrade | FuturesOpenTrade] = TypeAdapter(
+    FuturesRunningTrade | FuturesOpenTrade
+)
+_RUNNING_TRADES = TypeAdapter(list[FuturesRunningTrade])
+_OPEN_TRADES = TypeAdapter(list[FuturesOpenTrade])
+_CANCELED_TRADES = TypeAdapter(list[FuturesCanceledTrade])
 
 
 class FuturesIsolatedClient:
@@ -66,7 +75,7 @@ class FuturesIsolatedClient:
             "/futures/isolated/trade",
             params=params,
             credentials=True,
-            response_model=FuturesRunningTrade | FuturesOpenTrade,
+            response_model=_RUNNING_OR_OPEN,
         )
 
     @deprecated(
@@ -90,7 +99,7 @@ class FuturesIsolatedClient:
             "GET",
             "/futures/isolated/trades/running",
             credentials=True,
-            response_model=list[FuturesRunningTrade],
+            response_model=_RUNNING_TRADES,
         )
 
     @deprecated(
@@ -114,7 +123,7 @@ class FuturesIsolatedClient:
             "GET",
             "/futures/isolated/trades/open",
             credentials=True,
-            response_model=list[FuturesOpenTrade],
+            response_model=_OPEN_TRADES,
         )
 
     @deprecated(
@@ -221,7 +230,7 @@ class FuturesIsolatedClient:
             "POST",
             "/futures/isolated/trades/cancel-all",
             credentials=True,
-            response_model=list[FuturesCanceledTrade],
+            response_model=_CANCELED_TRADES,
         )
 
     @deprecated(
@@ -360,7 +369,7 @@ class FuturesIsolatedClient:
             "/futures/isolated/trade/stoploss",
             params=params,
             credentials=True,
-            response_model=FuturesRunningTrade | FuturesOpenTrade,
+            response_model=_RUNNING_OR_OPEN,
         )
 
     @deprecated(
@@ -389,7 +398,7 @@ class FuturesIsolatedClient:
             "/futures/isolated/trade/takeprofit",
             params=params,
             credentials=True,
-            response_model=FuturesRunningTrade | FuturesOpenTrade,
+            response_model=_RUNNING_OR_OPEN,
         )
 
     @deprecated(

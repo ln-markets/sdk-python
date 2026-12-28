@@ -3,6 +3,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from lnmarkets_sdk.rest.v3.http.client import LNMClient
 
+from pydantic import TypeAdapter
+
 from lnmarkets_sdk.rest.v3.models.perp import (
     PERP_TRADE_ADAPTER,
     GetPerpFundingFeesParams,
@@ -25,6 +27,14 @@ from lnmarkets_sdk.rest.v3.models.perp import (
     PerpUpdateStoplossParams,
     PerpUpdateTakeprofitParams,
 )
+
+# Built once: building one per call costs more than validating a trade with it.
+_OPEN_OR_RUNNING: TypeAdapter[PerpOpenTrade | PerpRunningTrade] = TypeAdapter(
+    PerpOpenTrade | PerpRunningTrade
+)
+_OPEN_TRADES = TypeAdapter(list[PerpOpenTrade])
+_RUNNING_TRADES = TypeAdapter(list[PerpRunningTradeRead])
+_CANCELED_TRADES = TypeAdapter(list[PerpCanceledTrade])
 
 
 class PerpIsolatedClient:
@@ -60,7 +70,7 @@ class PerpIsolatedClient:
             "/perp/isolated/trade",
             params=params,
             credentials=True,
-            response_model=PerpOpenTrade | PerpRunningTrade,
+            response_model=_OPEN_OR_RUNNING,
         )
 
     async def get_trade(self, params: GetPerpTradeParams) -> PerpTrade:
@@ -131,7 +141,7 @@ class PerpIsolatedClient:
             "/perp/isolated/trades/cancel-all",
             params=params,
             credentials=True,
-            response_model=list[PerpCanceledTrade],
+            response_model=_CANCELED_TRADES,
         )
 
     async def close(self, params: PerpTradeParams):
@@ -227,7 +237,7 @@ class PerpIsolatedClient:
             "/perp/isolated/trade/stoploss",
             params=params,
             credentials=True,
-            response_model=PerpOpenTrade | PerpRunningTrade,
+            response_model=_OPEN_OR_RUNNING,
         )
 
     async def update_takeprofit(
@@ -252,7 +262,7 @@ class PerpIsolatedClient:
             "/perp/isolated/trade/takeprofit",
             params=params,
             credentials=True,
-            response_model=PerpOpenTrade | PerpRunningTrade,
+            response_model=_OPEN_OR_RUNNING,
         )
 
     async def remove_stoploss(
@@ -275,7 +285,7 @@ class PerpIsolatedClient:
             "/perp/isolated/trade/stoploss",
             params=params,
             credentials=True,
-            response_model=PerpOpenTrade | PerpRunningTrade,
+            response_model=_OPEN_OR_RUNNING,
         )
 
     async def remove_takeprofit(
@@ -298,7 +308,7 @@ class PerpIsolatedClient:
             "/perp/isolated/trade/takeprofit",
             params=params,
             credentials=True,
-            response_model=PerpOpenTrade | PerpRunningTrade,
+            response_model=_OPEN_OR_RUNNING,
         )
 
     async def get_open_trades(self, params: PerpMarketFilter | None = None):
@@ -321,7 +331,7 @@ class PerpIsolatedClient:
             "/perp/isolated/trades/open",
             params=params,
             credentials=True,
-            response_model=list[PerpOpenTrade],
+            response_model=_OPEN_TRADES,
         )
 
     async def get_running_trades(self, params: PerpMarketFilter | None = None):
@@ -343,7 +353,7 @@ class PerpIsolatedClient:
             "/perp/isolated/trades/running",
             params=params,
             credentials=True,
-            response_model=list[PerpRunningTradeRead],
+            response_model=_RUNNING_TRADES,
         )
 
     async def get_closed_trades(self, params: GetPerpTradesParams | None = None):

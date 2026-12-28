@@ -3,6 +3,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from lnmarkets_sdk.rest.v3.http.client import LNMClient
 
+from pydantic import TypeAdapter
+
 from lnmarkets_sdk.rest.v3._internal.models import PaginatedResponse
 from lnmarkets_sdk.rest.v3.models.funding_fees import FundingFees
 from lnmarkets_sdk.rest.v3.models.futures_cross import (
@@ -21,6 +23,10 @@ from lnmarkets_sdk.rest.v3.models.futures_cross import (
     SetLeverageParams,
     WithdrawParams,
 )
+
+# Built once: building one per call costs more than validating a trade with it.
+_OPEN_ORDERS = TypeAdapter(list[FuturesCrossOpenOrder])
+_CANCELED_ORDERS = TypeAdapter(list[FuturesCrossCanceledOrder])
 
 
 class FuturesCrossClient:
@@ -95,7 +101,7 @@ class FuturesCrossClient:
             "GET",
             "/futures/cross/orders/open",
             credentials=True,
-            response_model=list[FuturesCrossOpenOrder],
+            response_model=_OPEN_ORDERS,
         )
 
     async def get_filled_orders(self, params: GetFilledOrdersParams | None = None):
@@ -182,7 +188,7 @@ class FuturesCrossClient:
             "POST",
             "/futures/cross/orders/cancel-all",
             credentials=True,
-            response_model=list[FuturesCrossCanceledOrder],
+            response_model=_CANCELED_ORDERS,
         )
 
     async def deposit(self, params: DepositParams):
