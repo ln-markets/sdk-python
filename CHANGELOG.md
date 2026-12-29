@@ -21,9 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stream: `close()` no longer leaves a second connection open. It could when you called `connect()` while a listener was still running or from a `close` or `error` listener, when you called `close()` before `connect()` had finished, when a listener awaited a cancelled task, or when slow `close` and `error` listeners overlapped during a reconnect. A `connect()` interrupted by `close()` during the handshake now raises `StreamDisconnectedError` at once, instead of waiting for the server.
 - Stream: `close()` called from an `open` or `reconnected` listener after a reconnect no longer cancels the rest of that listener.
 - Stream: requests that are waiting when you call `close()` fail at once with `StreamDisconnectedError`.
-- Stream: after a failed reconnect, a manual `connect()` is no longer treated as a reconnect, and a cancelled `connect()` can be repeated.
+- Stream: after a failed reconnect, a manual `connect()` is no longer treated as a reconnect, and a cancelled `connect()` can be repeated, even if the server dropped its connection while an `open` listener was still running.
 - Stream: a `connect()` that fails after `close()` no longer reconnects by itself when a `close` listener was still running.
-- Stream: `ReconnectFailedError` is no longer reported twice when a `close` listener was still running, and a program stopped with Ctrl-C no longer prints "Task was destroyed but it is pending!".
+- Stream: `ReconnectFailedError` is reported once, not several times, when a `close` listener was still running or an `error` listener calls `connect()`. A program stopped with Ctrl-C no longer prints "Task was destroyed but it is pending!", as long as it uses `async with` or its `open` and `close` listeners do not wait or call `connect()`.
 
 ### Removed
 

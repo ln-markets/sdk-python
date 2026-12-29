@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 from websockets.asyncio.server import ServerConnection, serve
+from websockets.exceptions import InvalidStatus
 
 from lnmarkets_sdk.stream.v1 import (
     ReconnectFailedError,
@@ -578,11 +579,14 @@ async def test_close_during_the_handshake(stream, connect_again: bool) -> None:
         events = Recorder(client)
         first = asyncio.create_task(client.connect())
         await asyncio.sleep(0.02)
+        handshake = client._instance._handshake
         await client.close()
+        assert handshake.done()
         second = asyncio.create_task(client.connect()) if connect_again else None
 
         with pytest.raises(StreamDisconnectedError):
             await asyncio.wait_for(first, timeout=0.1)
+        await asyncio.sleep(0)
         assert client.state == ("connecting" if connect_again else "disconnected")
         release.set()
         if second is not None:
@@ -619,10 +623,10 @@ async def test_close_just_after_the_handshake(stream, accept: bool) -> None:
         connecting = asyncio.create_task(client.connect())
         await _next_handshake_done(client)
         await client.close()
+        assert [ws.close_code for ws in connections] == ([1000] if accept else [])
 
         with pytest.raises(StreamDisconnectedError):
             await asyncio.wait_for(connecting, timeout=2)
-        assert [ws.close_code for ws in connections] == ([1000] if accept else [])
         await events.assert_quiet()
         assert client.state == "disconnected"
 
@@ -721,6 +725,82 @@ async def test_connect_cancelled_in_an_open_listener_can_be_repeated(stream) -> 
         client.off("open", slow_listener)
         await client.connect()
         assert await client.public.ping() == "pong"
+
+
+@pytest.mark.parametrize("reconnected", [False, True])
+async def test_connect_cancelled_after_a_drop_can_be_repeated(
+    stream, reconnected: bool
+) -> None:
+    connections: list[ServerConnection] = []
+    dropped, reopened = asyncio.Event(), asyncio.Event()
+
+    async def record(ws: ServerConnection) -> None:
+        connections.append(ws)
+        await (ws.close(1011) if len(connections) == 1 else _pong(ws))
+
+    async def slow_listener() -> None:
+        client.off("open", slow_listener)
+        client.on("open", reopened.set)
+        await asyncio.sleep(1)
+
+    interval = 0.01 if reconnected else 0.1
+    async with stream(record, reconnect_interval=interval) as client:
+        client.on("open", slow_listener)
+        client.on("close", lambda *_: dropped.set())
+        connecting = asyncio.create_task(client.connect())
+        await asyncio.wait_for((reopened if reconnected else dropped).wait(), 2)
+        await asyncio.sleep(0.01)
+        assert client.state == ("connected" if reconnected else "reconnecting")
+        connecting.cancel()
+        await asyncio.wait([connecting])
+        assert client.state == "disconnected"
+
+        await client.connect()
+        await asyncio.sleep(0.15)
+        assert await client.public.ping() == "pong"
+        still_open = [ws for ws in connections if ws.close_code is None]
+        assert len(still_open) == 1
+
+
+@pytest.mark.parametrize("accept", [False, True])
+async def test_cancelling_an_old_connect_keeps_a_newer_handshake(
+    stream, accept: bool
+) -> None:
+    dropped, connecting, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def hold_second(ws: ServerConnection, _: object) -> object:
+        if not dropped.is_set() or connecting.is_set():
+            return None
+        connecting.set()
+        await release.wait()
+        return None if accept else ws.respond(503, "down")
+
+    async def slow_open_listener() -> None:
+        client.off("open", slow_open_listener)
+        await asyncio.sleep(1)
+
+    async def slow_close_listener(*_: object) -> None:
+        client.off("close", slow_close_listener)
+        dropped.set()
+        await release.wait()
+
+    async with stream(
+        _first_connection(_close_with(1011), _pong), process_request=hold_second
+    ) as client:
+        client.on("open", slow_open_listener)
+        client.on("close", slow_close_listener)
+        first = asyncio.create_task(client.connect())
+        await asyncio.wait_for(dropped.wait(), timeout=2)
+        second = asyncio.create_task(client.connect())
+        await asyncio.wait_for(connecting.wait(), timeout=2)
+        first.cancel()
+        await asyncio.wait([first])
+        release.set()
+        await asyncio.wait([second])
+        await asyncio.sleep(0.1)
+
+        assert (second.exception() is None) == accept
+        assert client.state == ("connected" if accept else "disconnected")
 
 
 async def test_cancelling_an_old_connect_keeps_the_new_connection(stream) -> None:
@@ -970,6 +1050,121 @@ async def test_reconnects_when_connect_fails_inside_a_close_listener(stream) -> 
         await asyncio.wait_for(reconnected.wait(), timeout=2)
 
         assert await client.public.ping() == "pong"
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+@pytest.mark.parametrize("event", ["close", "error"])
+async def test_reconnects_when_connect_fails_after_a_slow_listener(
+    stream, event: str, cancel: bool
+) -> None:
+    connections: list[ServerConnection] = []
+    listening, release_listener = asyncio.Event(), asyncio.Event()
+    connecting, refuse = asyncio.Event(), asyncio.Event()
+    reconnected = asyncio.Event()
+
+    async def record(ws: ServerConnection) -> None:
+        connections.append(ws)
+        await _pong(ws)
+
+    async def hold_then_refuse(ws: ServerConnection, _: object) -> object:
+        if not connections or refuse.is_set():
+            return None
+        connecting.set()
+        await refuse.wait()
+        return ws.respond(503, "down")
+
+    async def slow_listener(*_: object) -> None:
+        client.off(event, slow_listener)
+        listening.set()
+        await release_listener.wait()
+
+    async with stream(record, process_request=hold_then_refuse) as client:
+        url = client._instance._url
+        client.on(event, slow_listener)
+        client.on("reconnected", lambda _: reconnected.set())
+        await client.connect()
+        if event == "error":
+            client._instance._url = REFUSED_URL
+        connections[0].transport.abort()
+        await asyncio.wait_for(listening.wait(), timeout=2)
+        client._instance._url = url
+        manual = asyncio.create_task(client.connect())
+        await asyncio.wait_for(connecting.wait(), timeout=2)
+        release_listener.set()
+        await asyncio.sleep(0.02)
+        if cancel:
+            manual.cancel()
+        refuse.set()
+        await asyncio.wait([manual])
+        assert manual.cancelled() or manual.exception() is not None
+
+        await asyncio.wait_for(reconnected.wait(), timeout=2)
+        assert await client.public.ping() == "pong"
+        assert len(connections) == 2
+
+
+async def test_reconnects_when_an_error_listener_fails_to_connect(stream) -> None:
+    handshakes: list[str] = []
+    dropped, reconnected = asyncio.Event(), asyncio.Event()
+
+    async def refuse_two(ws: ServerConnection, _: object) -> object:
+        handshakes.append("start")
+        if handshakes.count("start") not in (2, 3):
+            return None
+        await asyncio.sleep(0.03)
+        handshakes.append("refuse")
+        return ws.respond(503, "down")
+
+    async def slow_listener(*_: object) -> None:
+        dropped.set()
+        await asyncio.sleep(0.01)
+
+    async def connect_again(_: BaseException) -> None:
+        client.off("error", connect_again)
+        await client.connect()
+
+    async with stream(
+        _first_connection(_close_with(1011), _pong), process_request=refuse_two
+    ) as client:
+        client.on("close", slow_listener)
+        client.on("error", connect_again)
+        client.on("reconnected", lambda _: reconnected.set())
+        await client.connect()
+        await asyncio.wait_for(dropped.wait(), timeout=2)
+        with pytest.raises(InvalidStatus):
+            await client.connect()
+
+        await asyncio.wait_for(reconnected.wait(), timeout=2)
+        assert await client.public.ping() == "pong"
+        assert handshakes == ["start", *["start", "refuse"] * 2, "start"]
+
+
+async def test_gives_up_when_an_error_listener_calls_connect(stream) -> None:
+    failures: list[BaseException] = []
+    gave_up = asyncio.Event()
+    retrying = False
+
+    async with stream(_close_with(1011), max_reconnect_attempts=2) as client:
+
+        async def connect_again(error: BaseException) -> None:
+            nonlocal retrying
+            if isinstance(error, ReconnectFailedError):
+                failures.append(error)
+                gave_up.set()
+            elif not retrying:
+                retrying = True
+                with contextlib.suppress(OSError):
+                    await client.connect()
+                retrying = False
+
+        client.on("error", connect_again)
+        await client.connect()
+        client._instance._url = REFUSED_URL
+        await asyncio.wait_for(gave_up.wait(), timeout=2)
+        await asyncio.sleep(0.1)
+
+        assert len(failures) == 1
+        assert client.state == "disconnected"
 
 
 async def test_slow_listeners_do_not_start_two_reconnects(stream) -> None:
