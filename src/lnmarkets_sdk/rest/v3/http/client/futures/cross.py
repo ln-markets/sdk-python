@@ -3,6 +3,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from lnmarkets_sdk.rest.v3.http.client import LNMClient
 
+from pydantic import TypeAdapter
+
 from lnmarkets_sdk.rest.v3._internal.models import PaginatedResponse
 from lnmarkets_sdk.rest.v3.models.funding_fees import FundingFees
 from lnmarkets_sdk.rest.v3.models.futures_cross import (
@@ -22,11 +24,15 @@ from lnmarkets_sdk.rest.v3.models.futures_cross import (
     WithdrawParams,
 )
 
+# Built once: building one per call costs more than validating a trade with it.
+_OPEN_ORDERS = TypeAdapter(list[FuturesCrossOpenOrder])
+_CANCELED_ORDERS = TypeAdapter(list[FuturesCrossCanceledOrder])
+
 
 class FuturesCrossClient:
     """Client for cross margin futures endpoints."""
 
-    def __init__(self, client: "LNMClient"):
+    def __init__(self, client: "LNMClient") -> None:
         self._client = client
 
     async def new_order(
@@ -61,7 +67,7 @@ class FuturesCrossClient:
             | FuturesCrossCanceledOrder,
         )
 
-    async def get_position(self):
+    async def get_position(self) -> FuturesCrossPosition:
         """
         Get current cross margin position.
 
@@ -79,7 +85,7 @@ class FuturesCrossClient:
             response_model=FuturesCrossPosition,
         )
 
-    async def get_open_orders(self):
+    async def get_open_orders(self) -> list[FuturesCrossOpenOrder]:
         """
         Get all open cross margin orders.
 
@@ -95,10 +101,12 @@ class FuturesCrossClient:
             "GET",
             "/futures/cross/orders/open",
             credentials=True,
-            response_model=list[FuturesCrossOpenOrder],
+            response_model=_OPEN_ORDERS,
         )
 
-    async def get_filled_orders(self, params: GetFilledOrdersParams | None = None):
+    async def get_filled_orders(
+        self, params: GetFilledOrdersParams | None = None
+    ) -> PaginatedResponse[FuturesCrossFilledOrder]:
         """
         Get filled cross margin orders history.
 
@@ -145,7 +153,7 @@ class FuturesCrossClient:
             | FuturesCrossCanceledOrder,
         )
 
-    async def cancel(self, params: CancelOrderParams):
+    async def cancel(self, params: CancelOrderParams) -> FuturesCrossCanceledOrder:
         """
         Cancel a cross margin order.
 
@@ -167,7 +175,7 @@ class FuturesCrossClient:
             response_model=FuturesCrossCanceledOrder,
         )
 
-    async def cancel_all(self):
+    async def cancel_all(self) -> list[FuturesCrossCanceledOrder]:
         """
         Cancel all cross margin orders.
 
@@ -182,10 +190,10 @@ class FuturesCrossClient:
             "POST",
             "/futures/cross/orders/cancel-all",
             credentials=True,
-            response_model=list[FuturesCrossCanceledOrder],
+            response_model=_CANCELED_ORDERS,
         )
 
-    async def deposit(self, params: DepositParams):
+    async def deposit(self, params: DepositParams) -> FuturesCrossPosition:
         """
         Deposit funds to cross margin account.
 
@@ -207,7 +215,7 @@ class FuturesCrossClient:
             response_model=FuturesCrossPosition,
         )
 
-    async def withdraw(self, params: WithdrawParams):
+    async def withdraw(self, params: WithdrawParams) -> FuturesCrossPosition:
         """
         Withdraw funds from cross margin account.
 
@@ -229,7 +237,7 @@ class FuturesCrossClient:
             response_model=FuturesCrossPosition,
         )
 
-    async def set_leverage(self, params: SetLeverageParams):
+    async def set_leverage(self, params: SetLeverageParams) -> FuturesCrossPosition:
         """
         Set leverage for cross margin trading.
 
@@ -251,7 +259,9 @@ class FuturesCrossClient:
             response_model=FuturesCrossPosition,
         )
 
-    async def get_transfers(self, params: GetTransfersParams | None = None):
+    async def get_transfers(
+        self, params: GetTransfersParams | None = None
+    ) -> PaginatedResponse[FuturesCrossTransfer]:
         """
         Get cross margin transfer history.
 
@@ -276,7 +286,9 @@ class FuturesCrossClient:
             response_model=PaginatedResponse[FuturesCrossTransfer],
         )
 
-    async def get_funding_fees(self, params: GetCrossFundingFeesParams | None = None):
+    async def get_funding_fees(
+        self, params: GetCrossFundingFeesParams | None = None
+    ) -> PaginatedResponse[FundingFees]:
         """
         Get funding fees for cross margin.
 

@@ -4,7 +4,7 @@
 # for discriminated unions. Disable the override check for this file only.
 # pyright: reportIncompatibleVariableOverride=false
 
-from typing import Literal
+from typing import Literal, Self
 
 from pydantic import BaseModel, Field, SkipValidation, model_validator
 
@@ -53,7 +53,7 @@ class FuturesOrder(BaseModel, BaseConfig):
     )
 
     @model_validator(mode="after")
-    def validate_schema(self):
+    def validate_schema(self) -> Self:
         if (self.quantity is None) == (self.margin is None):
             raise ValueError("Exactly one of quantity or margin must be set")
         if self.type == "limit" and self.price is None:

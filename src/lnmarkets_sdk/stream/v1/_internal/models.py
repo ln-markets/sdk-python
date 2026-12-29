@@ -53,15 +53,6 @@ class StreamClientConfig(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class JsonRpcRequestFrame(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    jsonrpc: Literal["2.0"] = "2.0"
-    id: str
-    method: str
-    params: Any | None = None
-
-
 class JsonRpcErrorBody(BaseModel, BaseConfig):
     code: int
     message: str
@@ -73,17 +64,6 @@ class JsonRpcResponseFrame(BaseModel, BaseConfig):
     id: str
     result: Any | None = None
     error: JsonRpcErrorBody | None = None
-
-
-class JsonRpcSubscriptionParams(BaseModel, BaseConfig):
-    topic: str
-    data: Any | None = None
-
-
-class JsonRpcSubscriptionFrame(BaseModel, BaseConfig):
-    jsonrpc: Literal["2.0"] = "2.0"
-    method: Literal["subscription"]
-    params: JsonRpcSubscriptionParams
 
 
 # ---------------------------------------------------------------------------
@@ -140,10 +120,7 @@ __all__ = [
     "BaseConfig",
     "ConnectionState",
     "JsonRpcErrorBody",
-    "JsonRpcRequestFrame",
     "JsonRpcResponseFrame",
-    "JsonRpcSubscriptionFrame",
-    "JsonRpcSubscriptionParams",
     "ReconnectFailedError",
     "StreamAuthContext",
     "StreamClientConfig",

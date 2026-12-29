@@ -31,10 +31,10 @@ from lnmarkets_sdk.rest.v3.models.account import (
 class AccountClient:
     """Client for account-related endpoints."""
 
-    def __init__(self, client: "LNMClient"):
+    def __init__(self, client: "LNMClient") -> None:
         self._client = client
 
-    async def get_account(self):
+    async def get_account(self) -> Account:
         """
         Get account information.
 
@@ -53,7 +53,7 @@ class AccountClient:
             response_model=Account,
         )
 
-    async def get_bitcoin_address(self):
+    async def get_bitcoin_address(self) -> GetBitcoinAddressResponse:
         """
         Get Bitcoin address for deposits.
 
@@ -71,7 +71,9 @@ class AccountClient:
             response_model=GetBitcoinAddressResponse,
         )
 
-    async def add_bitcoin_address(self, params: AddBitcoinAddressParams | None = None):
+    async def add_bitcoin_address(
+        self, params: AddBitcoinAddressParams | None = None
+    ) -> AddBitcoinAddressResponse:
         """
         Add a new Bitcoin address.
 
@@ -93,7 +95,9 @@ class AccountClient:
             response_model=AddBitcoinAddressResponse,
         )
 
-    async def deposit_lightning(self, params: DepositLightningParams):
+    async def deposit_lightning(
+        self, params: DepositLightningParams
+    ) -> DepositLightningResponse:
         """
         Create a Lightning invoice for deposit.
 
@@ -118,7 +122,9 @@ class AccountClient:
             response_model=DepositLightningResponse,
         )
 
-    async def withdraw_lightning(self, params: WithdrawLightningParams):
+    async def withdraw_lightning(
+        self, params: WithdrawLightningParams
+    ) -> WithdrawLightningResponse:
         """
         Withdraw via Lightning Network.
 
@@ -140,7 +146,9 @@ class AccountClient:
             response_model=WithdrawLightningResponse,
         )
 
-    async def withdraw_on_chain(self, params: WithdrawOnChainParams):
+    async def withdraw_on_chain(
+        self, params: WithdrawOnChainParams
+    ) -> WithdrawOnChainResponse:
         """
         Withdraw via on-chain Bitcoin transaction.
 
@@ -167,7 +175,7 @@ class AccountClient:
 
     async def get_lightning_deposits(
         self, params: GetLightningDepositsParams | None = None
-    ):
+    ) -> PaginatedResponse[LightningDeposits]:
         """
         Get Lightning deposit history.
 
@@ -194,7 +202,7 @@ class AccountClient:
 
     async def get_lightning_withdrawals(
         self, params: GetLightningWithdrawalsParams | None = None
-    ):
+    ) -> PaginatedResponse[LightningWithdrawal]:
         """
         Get Lightning withdrawal history.
 
@@ -224,7 +232,7 @@ class AccountClient:
 
     async def get_on_chain_deposits(
         self, params: GetOnChainDepositsParams | None = None
-    ):
+    ) -> PaginatedResponse[OnChainDeposit]:
         """
         Get on-chain deposit history.
 
@@ -254,7 +262,7 @@ class AccountClient:
 
     async def get_on_chain_withdrawals(
         self, params: GetOnChainWithdrawalsParams | None = None
-    ):
+    ) -> PaginatedResponse[OnChainWithdrawal]:
         """
         Get on-chain withdrawal history.
 
@@ -298,7 +306,9 @@ class AccountClient:
             credentials=True,
         )
 
-    async def get_notifications(self, params: GetNotificationsParams | None = None):
+    async def get_notifications(
+        self, params: GetNotificationsParams | None = None
+    ) -> PaginatedResponse[Notification]:
         """
         Get account notifications.
 

@@ -16,10 +16,10 @@ from lnmarkets_sdk.rest.v3.models.synthetic_usd import (
 class SyntheticUSDClient:
     """Client for Synthetic USD swap endpoints."""
 
-    def __init__(self, client: "LNMClient"):
+    def __init__(self, client: "LNMClient") -> None:
         self._client = client
 
-    async def get_best_price(self):
+    async def get_best_price(self) -> BestPriceResponse:
         """
         Get best price for USD swaps.
 
@@ -37,7 +37,9 @@ class SyntheticUSDClient:
             response_model=BestPriceResponse,
         )
 
-    async def get_swaps(self, params: GetSwapsParams | None = None):
+    async def get_swaps(
+        self, params: GetSwapsParams | None = None
+    ) -> PaginatedResponse[Swap]:
         """
         Get swap history.
 
@@ -62,7 +64,7 @@ class SyntheticUSDClient:
             response_model=PaginatedResponse[Swap],
         )
 
-    async def new_swap(self, params: NewSwapParams):
+    async def new_swap(self, params: NewSwapParams) -> CreateSwapOutput:
         """
         Create a new USD swap.
 

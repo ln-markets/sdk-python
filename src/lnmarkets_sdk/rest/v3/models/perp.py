@@ -2,7 +2,7 @@
 # in concrete trade variants (see futures_isolated.py).
 # pyright: reportIncompatibleVariableOverride=false
 
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal, Self, cast
 
 from pydantic import (
     BaseModel,
@@ -47,7 +47,7 @@ class PerpMarketFilter(BaseModel, BaseConfig):
     pair: str | None = Field(default=None, description="Pair of the market")
 
     @model_validator(mode="after")
-    def validate_market_key(self):
+    def validate_market_key(self) -> Self:
         if (self.instrument is None) != (self.pair is None):
             raise ValueError("Pass both 'instrument' and 'pair', or neither")
         return self
@@ -242,7 +242,7 @@ class PerpOrder(PerpMarketKey):
     )
 
     @model_validator(mode="after")
-    def validate_schema(self):
+    def validate_schema(self) -> Self:
         if (self.quantity is None) == (self.margin is None):
             raise ValueError("Exactly one of quantity or margin must be set")
         if self.type == "limit" and self.price is None:
@@ -330,7 +330,7 @@ class GetPerpTradeParams(BaseModel, BaseConfig):
     )
 
     @model_validator(mode="after")
-    def validate_schema(self):
+    def validate_schema(self) -> Self:
         if (self.id is None) == (self.client_id is None):
             raise ValueError("Exactly one of id or client_id must be set")
         return self

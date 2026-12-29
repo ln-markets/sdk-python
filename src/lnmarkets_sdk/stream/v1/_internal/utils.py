@@ -18,9 +18,7 @@ from .models import StreamAuthContext, StreamNetwork, StreamValidationException
 def get_hostname(network: StreamNetwork) -> str:
     """Stream API hostname for the given network."""
     return (
-        "stream.signet.lnmarkets.com"
-        if network == "signet"
-        else "stream.lnmarkets.com"
+        "stream.signet.lnmarkets.com" if network == "signet" else "stream.lnmarkets.com"
     )
 
 

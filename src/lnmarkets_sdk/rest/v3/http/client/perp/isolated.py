@@ -3,6 +3,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from lnmarkets_sdk.rest.v3.http.client import LNMClient
 
+from pydantic import TypeAdapter
+
 from lnmarkets_sdk.rest.v3.models.perp import (
     PERP_TRADE_ADAPTER,
     GetPerpFundingFeesParams,
@@ -26,11 +28,19 @@ from lnmarkets_sdk.rest.v3.models.perp import (
     PerpUpdateTakeprofitParams,
 )
 
+# Built once: building one per call costs more than validating a trade with it.
+_OPEN_OR_RUNNING: TypeAdapter[PerpOpenTrade | PerpRunningTrade] = TypeAdapter(
+    PerpOpenTrade | PerpRunningTrade
+)
+_OPEN_TRADES = TypeAdapter(list[PerpOpenTrade])
+_RUNNING_TRADES = TypeAdapter(list[PerpRunningTradeRead])
+_CANCELED_TRADES = TypeAdapter(list[PerpCanceledTrade])
+
 
 class PerpIsolatedClient:
     """Client for isolated margin perp endpoints (`/v3/perp/isolated`)."""
 
-    def __init__(self, client: "LNMClient"):
+    def __init__(self, client: "LNMClient") -> None:
         self._client = client
 
     async def new_trade(self, params: PerpOrder) -> PerpOpenTrade | PerpRunningTrade:
@@ -60,7 +70,7 @@ class PerpIsolatedClient:
             "/perp/isolated/trade",
             params=params,
             credentials=True,
-            response_model=PerpOpenTrade | PerpRunningTrade,
+            response_model=_OPEN_OR_RUNNING,
         )
 
     async def get_trade(self, params: GetPerpTradeParams) -> PerpTrade:
@@ -90,7 +100,7 @@ class PerpIsolatedClient:
             response_model=PERP_TRADE_ADAPTER,
         )
 
-    async def cancel(self, params: PerpTradeParams):
+    async def cancel(self, params: PerpTradeParams) -> PerpCanceledTrade:
         """
         Cancel an open trade.
 
@@ -111,7 +121,7 @@ class PerpIsolatedClient:
             response_model=PerpCanceledTrade,
         )
 
-    async def cancel_all(self, params: PerpMarketKey):
+    async def cancel_all(self, params: PerpMarketKey) -> list[PerpCanceledTrade]:
         """
         Cancel all open trades of a perp market.
 
@@ -131,10 +141,10 @@ class PerpIsolatedClient:
             "/perp/isolated/trades/cancel-all",
             params=params,
             credentials=True,
-            response_model=list[PerpCanceledTrade],
+            response_model=_CANCELED_TRADES,
         )
 
-    async def close(self, params: PerpTradeParams):
+    async def close(self, params: PerpTradeParams) -> PerpClosedTrade:
         """
         Close a running trade.
 
@@ -156,7 +166,7 @@ class PerpIsolatedClient:
             response_model=PerpClosedTrade,
         )
 
-    async def add_margin(self, params: PerpAddMarginParams):
+    async def add_margin(self, params: PerpAddMarginParams) -> PerpRunningTrade:
         """
         Add margin to a running trade.
 
@@ -179,7 +189,7 @@ class PerpIsolatedClient:
             response_model=PerpRunningTrade,
         )
 
-    async def cash_in(self, params: PerpCashInParams):
+    async def cash_in(self, params: PerpCashInParams) -> PerpRunningTrade:
         """
         Cash in from a running trade (P&L first, then margin).
 
@@ -227,7 +237,7 @@ class PerpIsolatedClient:
             "/perp/isolated/trade/stoploss",
             params=params,
             credentials=True,
-            response_model=PerpOpenTrade | PerpRunningTrade,
+            response_model=_OPEN_OR_RUNNING,
         )
 
     async def update_takeprofit(
@@ -252,7 +262,7 @@ class PerpIsolatedClient:
             "/perp/isolated/trade/takeprofit",
             params=params,
             credentials=True,
-            response_model=PerpOpenTrade | PerpRunningTrade,
+            response_model=_OPEN_OR_RUNNING,
         )
 
     async def remove_stoploss(
@@ -275,7 +285,7 @@ class PerpIsolatedClient:
             "/perp/isolated/trade/stoploss",
             params=params,
             credentials=True,
-            response_model=PerpOpenTrade | PerpRunningTrade,
+            response_model=_OPEN_OR_RUNNING,
         )
 
     async def remove_takeprofit(
@@ -298,10 +308,12 @@ class PerpIsolatedClient:
             "/perp/isolated/trade/takeprofit",
             params=params,
             credentials=True,
-            response_model=PerpOpenTrade | PerpRunningTrade,
+            response_model=_OPEN_OR_RUNNING,
         )
 
-    async def get_open_trades(self, params: PerpMarketFilter | None = None):
+    async def get_open_trades(
+        self, params: PerpMarketFilter | None = None
+    ) -> list[PerpOpenTrade]:
         """
         Get the open trades of every perp market, or of one market.
 
@@ -321,10 +333,12 @@ class PerpIsolatedClient:
             "/perp/isolated/trades/open",
             params=params,
             credentials=True,
-            response_model=list[PerpOpenTrade],
+            response_model=_OPEN_TRADES,
         )
 
-    async def get_running_trades(self, params: PerpMarketFilter | None = None):
+    async def get_running_trades(
+        self, params: PerpMarketFilter | None = None
+    ) -> list[PerpRunningTradeRead]:
         """
         Get the running trades of every perp market, or of one market.
 
@@ -343,10 +357,12 @@ class PerpIsolatedClient:
             "/perp/isolated/trades/running",
             params=params,
             credentials=True,
-            response_model=list[PerpRunningTradeRead],
+            response_model=_RUNNING_TRADES,
         )
 
-    async def get_closed_trades(self, params: GetPerpTradesParams | None = None):
+    async def get_closed_trades(
+        self, params: GetPerpTradesParams | None = None
+    ) -> PerpPaginatedResponse[PerpClosedTrade]:
         """
         Get the closed trades of every perp market, or of one market.
 
@@ -370,7 +386,9 @@ class PerpIsolatedClient:
             response_model=PerpPaginatedResponse[PerpClosedTrade],
         )
 
-    async def get_canceled_trades(self, params: GetPerpTradesParams | None = None):
+    async def get_canceled_trades(
+        self, params: GetPerpTradesParams | None = None
+    ) -> PerpPaginatedResponse[PerpCanceledTrade]:
         """
         Get the canceled trades of every perp market, or of one market.
 
@@ -391,7 +409,9 @@ class PerpIsolatedClient:
             response_model=PerpPaginatedResponse[PerpCanceledTrade],
         )
 
-    async def get_funding_fees(self, params: GetPerpFundingFeesParams | None = None):
+    async def get_funding_fees(
+        self, params: GetPerpFundingFeesParams | None = None
+    ) -> PerpPaginatedResponse[PerpFundingFee]:
         """
         Get the funding fees paid by isolated trades.
 

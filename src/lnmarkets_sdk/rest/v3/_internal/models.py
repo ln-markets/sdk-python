@@ -44,8 +44,8 @@ class APIClientConfig(BaseModel):
         default=3,
         ge=0,
         description=(
-            "Retry attempts for transient failures (503/502/504/429 and "
-            "connection errors). 0 disables retrying."
+            "Retry attempts for transient failures (429, connection errors "
+            "and, except on POST, 502/503/504). 0 disables retrying."
         ),
     )
     retry_base_delay: float = Field(
@@ -74,7 +74,7 @@ class APIError(BaseModel, BaseConfig):
 class APIException(Exception):
     """Base exception for LN Markets API errors."""
 
-    def __init__(self, message: str, error: APIError | None = None):
+    def __init__(self, message: str, error: APIError | None = None) -> None:
         super().__init__(message)
         self.error = error
 
@@ -82,7 +82,7 @@ class APIException(Exception):
 class APIValidationException(APIException):
     """Exception for response validation errors."""
 
-    def __init__(self, message: str, validation_error: ValidationError):
+    def __init__(self, message: str, validation_error: ValidationError) -> None:
         super().__init__(message)
         self.validation_error = validation_error
 
@@ -90,7 +90,9 @@ class APIValidationException(APIException):
 class APIHTTPException(APIException):
     """Exception for HTTP errors."""
 
-    def __init__(self, message: str, status_code: int, response: httpx.Response):
+    def __init__(
+        self, message: str, status_code: int, response: httpx.Response
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.response = response

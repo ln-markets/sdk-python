@@ -11,11 +11,12 @@ import json
 from base64 import b64encode
 from urllib.parse import urlencode
 
+import httpx
 import pytest
 from pydantic import ValidationError
 from pytest_httpx import HTTPXMock
 
-from lnmarkets_sdk.rest.v3._internal.models import APIException
+from lnmarkets_sdk.rest.v3._internal.models import APIException, APIMethod
 from lnmarkets_sdk.rest.v3._internal.utils import prepare_params
 from lnmarkets_sdk.rest.v3.http.client import (
     APIAuthContext,
@@ -262,7 +263,7 @@ async def test_retries_on_503_then_succeeds(httpx_mock: HTTPXMock) -> None:
     httpx_mock.add_response(json=[])
 
     async with _no_wait_client(_retry_config()) as client:
-        result = await client.futures.cross.cancel_all()
+        result = await client.futures.cross.get_open_orders()
 
     assert result == []
     # Two requests went out: the failed attempt and the successful retry.
@@ -280,7 +281,7 @@ async def test_retries_exhausted_raises_api_exception(httpx_mock: HTTPXMock) -> 
 
     with pytest.raises(APIException, match="Trading engine is temporarily unavailable"):
         async with _no_wait_client(_retry_config(max_retries=2)) as client:
-            await client.futures.cross.cancel_all()
+            await client.futures.cross.get_open_orders()
 
     # Initial attempt + 2 retries.
     assert len(httpx_mock.get_requests()) == 3
@@ -293,8 +294,8 @@ async def test_retry_re_signs_each_attempt(httpx_mock: HTTPXMock) -> None:
     )
     httpx_mock.add_response(json=[])
 
-    async with _no_wait_client(_retry_config()) as client:
-        await client.futures.cross.cancel_all()
+    async with LNMClient(_retry_config()) as client:
+        await client.futures.cross.get_open_orders()
 
     requests = httpx_mock.get_requests()
     assert len(requests) == 2
@@ -302,6 +303,8 @@ async def test_retry_re_signs_each_attempt(httpx_mock: HTTPXMock) -> None:
     for req in requests:
         assert req.headers.get("lnm-access-signature")
         assert req.headers.get("lnm-access-timestamp")
+    timestamps = {req.headers["lnm-access-timestamp"] for req in requests}
+    assert len(timestamps) == 2
 
 
 async def test_retries_on_429_rate_limit(httpx_mock: HTTPXMock) -> None:
@@ -318,6 +321,56 @@ async def test_retries_on_429_rate_limit(httpx_mock: HTTPXMock) -> None:
 
     assert result == []
     assert len(httpx_mock.get_requests()) == 2
+
+
+@pytest.mark.parametrize("status_code", [502, 503, 504])
+async def test_post_is_not_retried_after_an_upstream_failure(
+    httpx_mock: HTTPXMock, status_code: int
+) -> None:
+    # The trade may be open already: a retry could open a second one.
+    httpx_mock.add_response(
+        status_code=status_code,
+        json=_error_body("SERVICE_UNAVAILABLE", "unavailable"),
+    )
+
+    with pytest.raises(APIException, match="unavailable"):
+        async with _no_wait_client(_retry_config()) as client:
+            await client.futures.isolated.new_trade(
+                FuturesOrder(type="market", side="buy", quantity=1, leverage=10)
+            )
+
+    assert len(httpx_mock.get_requests()) == 1
+
+
+@pytest.mark.parametrize("method", ["GET", "PUT", "DELETE"])
+@pytest.mark.parametrize("status_code", [429, 502, 503, 504])
+async def test_other_methods_are_retried(
+    httpx_mock: HTTPXMock, method: APIMethod, status_code: int
+) -> None:
+    httpx_mock.add_response(status_code=status_code, json={})
+    httpx_mock.add_response(json={"ok": True})
+
+    async with _no_wait_client(_retry_config()) as client:
+        assert await client.request(method, "/x", credentials=True) == {"ok": True}
+
+
+async def test_post_is_retried_when_the_connection_fails(
+    httpx_mock: HTTPXMock,
+) -> None:
+    # The request never left, so sending it again is safe.
+    httpx_mock.add_exception(httpx.ConnectError("refused"))
+    httpx_mock.add_response(json={"ok": True})
+
+    async with _no_wait_client(_retry_config()) as client:
+        assert await client.request("POST", "/x", credentials=True) == {"ok": True}
+
+
+async def test_post_is_not_retried_after_a_read_timeout(httpx_mock: HTTPXMock) -> None:
+    httpx_mock.add_exception(httpx.ReadTimeout("slow"))
+
+    async with _no_wait_client(_retry_config()) as client:
+        with pytest.raises(httpx.ReadTimeout):
+            await client.request("POST", "/x", credentials=True)
 
 
 async def test_non_retryable_status_is_not_retried(httpx_mock: HTTPXMock) -> None:
@@ -342,7 +395,7 @@ async def test_max_retries_zero_disables_retry(httpx_mock: HTTPXMock) -> None:
 
     with pytest.raises(APIException, match="unavailable"):
         async with _no_wait_client(_retry_config(max_retries=0)) as client:
-            await client.futures.cross.cancel_all()
+            await client.futures.cross.get_open_orders()
 
     assert len(httpx_mock.get_requests()) == 1
 
@@ -675,6 +728,69 @@ def test_futures_methods_marked_deprecated_for_type_checkers() -> None:
         assert not hasattr(member, "__deprecated__"), name
 
 
+@pytest.mark.parametrize(
+    ("method", "path", "params"),
+    [
+        ("POST", "/x", {"label": "stratégie 🚀"}),
+        ("POST", "/x", PerpMarketFilter()),
+        ("POST", "/x", None),
+        ("GET", "/x", {"clientId": "True-1"}),
+        ("GET", "/x", {"clientId": "a b+c/d'é", "read": True}),
+        ("GET", "/x?limit=1", None),
+        ("DELETE", "/x", {"id": "False"}),
+    ],
+)
+async def test_signature_covers_the_request_as_sent(
+    httpx_mock: HTTPXMock, method: APIMethod, path: str, params: object
+) -> None:
+    httpx_mock.add_response(json={})
+
+    async with LNMClient(_auth_config()) as client:
+        await client.request(method, path, params=params, credentials=True)
+
+    request = httpx_mock.get_request()
+    assert request is not None
+    body = request.content.decode()
+    query = request.url.query.decode()
+    assert request.headers["lnm-access-signature"] == _signature(
+        method.lower(),
+        "/v3/x",
+        body or (f"?{query}" if query else ""),
+        request.headers["lnm-access-timestamp"],
+    )
+
+
+async def test_signature_ignores_a_path_prefix_in_hostname(
+    httpx_mock: HTTPXMock,
+) -> None:
+    httpx_mock.add_response(json={})
+    config = _auth_config()
+    config.hostname = "proxy.example/lnm"
+
+    async with LNMClient(config) as client:
+        await client.request("GET", "/x", params={"a": 1}, credentials=True)
+
+    request = httpx_mock.get_request()
+    assert request is not None
+    assert request.url.path == "/lnm/v3/x"
+    assert request.headers["lnm-access-signature"] == _signature(
+        "get", "/v3/x", "?a=1", request.headers["lnm-access-timestamp"]
+    )
+
+
+async def test_signed_body_is_always_sent_as_json(httpx_mock: HTTPXMock) -> None:
+    httpx_mock.add_response(json={})
+    config = _auth_config()
+    config.custom_headers = {"Content-Type": "text/plain"}
+
+    async with LNMClient(config) as client:
+        await client.request("POST", "/x", params={"a": 1}, credentials=True)
+
+    request = httpx_mock.get_request()
+    assert request is not None
+    assert request.headers["content-type"] == "application/json"
+
+
 def test_nested_whole_floats_serialize_as_ints() -> None:
     # The server signs `JSON.stringify(body)`, which writes 64000.0 as 64000.
     params = PerpUpdateStoplossParams(
@@ -683,3 +799,4 @@ def test_nested_whole_floats_serialize_as_ints() -> None:
     body = prepare_params(params)
     assert body is not None
     assert json.dumps(body["stoploss"]) == '{"mode": "fixed", "value": 64000}'
+    assert json.dumps(prepare_params({"price": 64_000.0})) == '{"price": 64000}'

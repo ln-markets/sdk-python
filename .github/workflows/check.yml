@@ -34,6 +34,9 @@ jobs:
       - name: Run linter (ruff)
         run: uv run ruff check .
 
+      - name: Check formatting (ruff)
+        run: uv run ruff format --check .
+
       - name: Run type checker (pyright)
         run: uv run pyright
 

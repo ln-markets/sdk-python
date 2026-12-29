@@ -17,6 +17,9 @@ from .futures import FuturesClient
 from .perp import PerpClient
 from .synthetic_usd import SyntheticUSDClient
 
+# Built once: building one per call costs more than validating a trade with it.
+_MARKETS = TypeAdapter(list[Market])
+
 
 class LNMClient:
     """
@@ -27,7 +30,7 @@ class LNMClient:
     context manager.
     """
 
-    def __init__(self, config: APIClientConfig | None = None):
+    def __init__(self, config: APIClientConfig | None = None) -> None:
         """
         Initialize the LN Markets client.
 
@@ -165,7 +168,7 @@ class LNMClient:
         """
         return await self.request_raw("GET", "/time", credentials=False)
 
-    async def get_markets(self):
+    async def get_markets(self) -> list[Market]:
         """
         List the markets: the released ones, plus the ones the API key can access.
 
@@ -181,7 +184,7 @@ class LNMClient:
             "GET",
             "/markets",
             credentials=self.authenticated,
-            response_model=list[Market],
+            response_model=_MARKETS,
         )
 
 

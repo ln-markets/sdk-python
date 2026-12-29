@@ -51,6 +51,7 @@ from lnmarkets_sdk.rest.v3.models.perp import (
     GetPerpCandlesParams,
     GetPerpFundingFeesParams,
     GetPerpFundingSettlementsParams,
+    GetPerpTradeParams,
     GetPerpTradesParams,
     PerpAddMarginParams,
     PerpCashInParams,
@@ -247,6 +248,25 @@ class TestAccountIntegration:
             except APIException as e:
                 if "You have too many unused addresses" not in str(e):
                     raise
+
+    @requires_auth
+    async def test_add_bitcoin_address_with_empty_params(self):
+        async with LNMClient(create_auth_config()) as client:
+            try:
+                result = await client.account.add_bitcoin_address(
+                    AddBitcoinAddressParams()
+                )
+                assert result.address is not None
+            except APIException as e:
+                if "You have too many unused addresses" not in str(e):
+                    raise
+
+    @requires_auth
+    async def test_deposit_lightning_with_non_ascii_comment(self):
+        async with LNMClient(create_auth_config()) as client:
+            params = DepositLightningParams(amount=100_000, comment="Dépôt ⚡")
+            result = await client.account.deposit_lightning(params)
+            assert result.payment_request.startswith("ln")
 
     @requires_auth
     async def test_deposit_lightning(self):
@@ -771,6 +791,16 @@ class TestPerpIntegration:
 @pytest.mark.usefixtures("auth_rate_limit_delay")
 class TestPerpIsolatedIntegration:
     """Integration tests for isolated margin perp endpoints."""
+
+    @requires_auth
+    async def test_get_trade_signs_client_id_starting_with_true(self):
+        async with LNMClient(create_auth_config()) as client:
+            with pytest.raises(APIException) as caught:
+                await client.perp.isolated.get_trade(
+                    GetPerpTradeParams(client_id="True-unknown")
+                )
+            assert caught.value.error is not None
+            assert caught.value.error.code == "NOT_FOUND"
 
     @requires_auth
     @pytest.mark.usefixtures("require_funds")

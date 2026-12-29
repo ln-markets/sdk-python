@@ -1,9 +1,6 @@
 """Internal HTTP client - not part of public API."""
 
-import json
-import re
 from collections.abc import Mapping
-from urllib.parse import urlencode
 
 import httpx
 from pydantic import BaseModel
@@ -18,11 +15,10 @@ from tenacity import (
 from .models import APIAuthContext, APIMethod
 from .utils import create_auth_headers, flatten_query, prepare_params
 
-# Statuses where the server signals it did NOT process the request, so a retry
-# is safe from double-submitting a non-idempotent trade. 503 = "Trading engine
-# temporarily unavailable", 502/504 = gateway could not reach upstream,
-# 429 = rate limited.
-_RETRYABLE_STATUS = frozenset({429, 502, 503, 504})
+# The connection failed somewhere behind the API, maybe after the request was
+# processed: a trade can be open even though its POST got a 503. The other methods
+# read or set a fixed value, so sending them twice cannot apply a change twice.
+_UPSTREAM_FAILURE_STATUS = frozenset({502, 503, 504})
 
 # Connection-phase transport errors only: the request never reached the server,
 # so retrying cannot duplicate a side effect. Read/Write timeouts are excluded
@@ -34,10 +30,17 @@ _RETRYABLE_EXCEPTIONS = (
 )
 
 
+def _is_retryable(method: APIMethod, status_code: int) -> bool:
+    # 429 is always safe: the rate limiter runs before the request is processed.
+    return status_code == 429 or (
+        method != "POST" and status_code in _UPSTREAM_FAILURE_STATUS
+    )
+
+
 class _RetryableStatus(Exception):
     """Internal signal: response carries a status code worth retrying."""
 
-    def __init__(self, response: httpx.Response):
+    def __init__(self, response: httpx.Response) -> None:
         super().__init__(f"Retryable status {response.status_code}")
         self.response = response
 
@@ -54,7 +57,7 @@ class BaseClient:
         max_retries: int = 3,
         retry_base_delay: float = 1.0,
         retry_max_delay: float = 8.0,
-    ):
+    ) -> None:
         self.base_url = base_url
         self.timeout = timeout
         self.auth = auth
@@ -106,53 +109,39 @@ class BaseClient:
         credentials: bool = False,
     ) -> httpx.Response:
         """Make HTTP request and return response, retrying transient failures."""
-        if not self._client:
+        client = self._client
+        if client is None:
             raise RuntimeError("Client must be used within async context manager")
+        auth = self.auth if credentials else None
+        if credentials and auth is None:
+            raise ValueError("Authentication required but no credentials provided")
 
+        in_query = method in ("GET", "DELETE")
         params_dict = prepare_params(params)
-        if params_dict and method in ("GET", "DELETE"):
+        if params_dict and in_query:
             params_dict = flatten_query(params_dict)
 
         async def _send() -> httpx.Response:
-            client = self._client
-            if client is None:
-                raise RuntimeError("Client must be used within async context manager")
+            request = client.build_request(
+                method,
+                path,
+                params=params_dict if in_query else None,
+                json=None if in_query else params_dict,
+            )
+            if auth is not None:
+                # Sign the query and body as sent, with the API route even when
+                # `hostname` adds a path prefix. Sign on every attempt so the
+                # timestamp stays fresh across backoff delays.
+                route = f"/v3{path.partition('?')[0]}"
+                body = request.content.decode()
+                if body:
+                    request.headers["Content-Type"] = "application/json"
+                query = request.url.query.decode()
+                data = body or (f"?{query}" if query else "")
+                request.headers.update(create_auth_headers(auth, method, route, data))
+            response = await client.send(request)
 
-            headers: dict[str, str] = {}
-            if credentials:
-                if not self.auth:
-                    raise ValueError(
-                        "Authentication required but no credentials provided"
-                    )
-
-                data = ""
-                if params_dict:
-                    if method in ("GET", "DELETE"):
-                        data = f"?{urlencode(params_dict)}"
-                        data = re.sub(r"=(True)", "=true", data)
-                        data = re.sub(r"=(False)", "=false", data)
-                    else:
-                        data = json.dumps(params_dict, separators=(",", ":"))
-                        headers.update({"Content-Type": "application/json"})
-
-                # Re-signed on every attempt so the timestamp stays fresh across
-                # backoff delays (the signature is time-based).
-                auth_headers = create_auth_headers(
-                    self.auth, method, f"/v3{path}", data
-                )
-                headers.update(auth_headers)
-
-            # Use httpx native parameter handling
-            if method in ("GET", "DELETE"):
-                response = await client.request(
-                    method, path, params=params_dict, headers=headers or None
-                )
-            else:
-                response = await client.request(
-                    method, path, json=params_dict, headers=headers or None
-                )
-
-            if response.status_code in _RETRYABLE_STATUS:
+            if _is_retryable(method, response.status_code):
                 raise _RetryableStatus(response)
             return response
 

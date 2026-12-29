@@ -5,7 +5,7 @@ import hmac
 import json
 from base64 import b64encode
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import UTC, datetime
 from types import UnionType
 from typing import Any
 
@@ -40,9 +40,8 @@ def prepare_params(
         return None
 
     if isinstance(params, BaseModel):
-        params_dict = params.model_dump(mode="json", exclude_none=True, by_alias=True)
-        return {key: _float_to_int(value) for key, value in params_dict.items()}
-    return dict(params)
+        params = params.model_dump(mode="json", exclude_none=True, by_alias=True)
+    return {key: _float_to_int(value) for key, value in params.items()}
 
 
 def flatten_query(params: Mapping[str, Any]) -> dict[str, Any]:
@@ -65,7 +64,7 @@ def _create_signature(
     secret: str, method: APIMethod, path: str, data: str
 ) -> tuple[str, str]:
     """Create HMAC signature for authentication."""
-    timestamp = str(int(datetime.now().timestamp() * 1000))
+    timestamp = str(int(datetime.now(tz=UTC).timestamp() * 1000))
     payload = timestamp + method.lower() + path + data
     hashed = hmac.new(
         bytes(secret, "utf-8"), bytes(payload, "utf-8"), hashlib.sha256
